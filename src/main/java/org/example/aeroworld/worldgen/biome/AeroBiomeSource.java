@@ -95,7 +95,56 @@ public class AeroBiomeSource extends BiomeSource {
         final Holder<Biome>[] layer1Biomes = new Holder[64];
         final boolean[] hasDeepDark = new boolean[64];
         final Holder<Biome>[] deepDarkBiomes = new Holder[64];
+        /** Биомы колонок для аналитических путей ({@link #columnBiomes}); каждая запись сама хранит свои параметры. */
+        final ColumnBiomes[] columns = new ColumnBiomes[64];
         Params owner; // для каких параметров заполнен кэш; при смене сброс (см. getNoiseBiome)
+    }
+
+    /**
+     * Биомы колонки для аналитических путей (LOD): слой 1 и острова. Оба зависят только от кварт-ячейки 4x4 ({@link AeroBiomeSource#quartSnap}),
+     * поэтому считаются один раз на ячейку. Биом островов берётся лениво: большинство колонок вне островов.
+     * Не передавать между потоками: ленивые поля не синхронизированы (запись живёт в потоковом кэше).
+     */
+    public static final class ColumnBiomes {
+        /** Нет биомов (LOD без сэмплинга биомов): все имена и холдеры null. */
+        public static final ColumnBiomes NONE = new ColumnBiomes(null, null, 0, 0, null, 0.0, 0.0);
+
+        private final AeroBiomeSource src;
+        private final Params owner;
+        private final int qx, qz;
+        private final String layer1Name;
+        private final Holder<Biome> layer1Holder;
+        private final double temp, humid;
+        private String islandName;
+        private Holder<Biome> islandHolder;
+
+        private ColumnBiomes(AeroBiomeSource src, Params owner, int qx, int qz, String layer1Name, double temp, double humid) {
+            this.src = src;
+            this.owner = owner;
+            this.qx = qx;
+            this.qz = qz;
+            this.layer1Name = layer1Name == null ? null : "aeroworld:" + layer1Name;
+            this.layer1Holder = layer1Name == null ? null : src.findAeroBiome(layer1Name).orElse(null);
+            this.temp = temp;
+            this.humid = humid;
+        }
+
+        /** Полное имя биома слоя 1 ({@code aeroworld:...}) или null. */
+        public String layer1Name() { return layer1Name; }
+
+        public Holder<Biome> layer1Holder() { return layer1Holder; }
+
+        /** Полное имя биома островов ({@code aeroworld:...}) или null; считается при первом обращении. */
+        public String islandName() { resolveIsland(); return islandName; }
+
+        public Holder<Biome> islandHolder() { resolveIsland(); return islandHolder; }
+
+        private void resolveIsland() {
+            if (islandName != null || src == null) return;
+            String name = resolveIslandBiome(temp, humid);
+            islandHolder = src.findAeroBiome(name).orElse(null);
+            islandName = "aeroworld:" + name;
+        }
     }
 
     private final ThreadLocal<BiomeColumnCache> threadColumnCache =
@@ -443,6 +492,29 @@ public class AeroBiomeSource extends BiomeSource {
         double temp = temperature(p.tempNoise, wx, wz);
         double humid = humidity(p.humidityNoise, wx, wz);
         return resolveFieldBiomeAt(p.layer1 != null ? p.layer1.getTerrainGenerator() : null, p.overlay, wx, wz, temp, humid);
+    }
+
+    /**
+     * Биомы слоя 1 и островов в колонке: те же значения, что {@link #getLayer1BiomeName} и {@link #getIslandBiomeName}, но
+     * температура и влажность считаются один раз, а результат переиспользуется для всех колонок одной кварт-ячейки
+     * (на detail 0 это 16 колонок). Запись с ненайденным холдером биома слоя 1 не переиспользуется: реестр мог ещё не прогреться.
+     */
+    public ColumnBiomes columnBiomes(int blockX, int blockZ) {
+        Params p = params;
+        int qx = blockX >> 2, qz = blockZ >> 2;
+        BiomeColumnCache cache = threadColumnCache.get();
+        int slot = (qx * 31 + qz) & BiomeColumnCache.MASK;
+        ColumnBiomes c = cache.columns[slot];
+        if (c != null && c.owner == p && c.qx == qx && c.qz == qz && c.layer1Holder != null) return c;
+
+        double wx = quartSnap(blockX);
+        double wz = quartSnap(blockZ);
+        double temp = temperature(p.tempNoise, wx, wz);
+        double humid = humidity(p.humidityNoise, wx, wz);
+        String name = resolveFieldBiomeAt(p.layer1 != null ? p.layer1.getTerrainGenerator() : null, p.overlay, wx, wz, temp, humid);
+        c = new ColumnBiomes(this, p, qx, qz, name, temp, humid);
+        cache.columns[slot] = c;
+        return c;
     }
 
     public boolean isDeepDark(int blockX, int blockZ) {

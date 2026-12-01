@@ -130,20 +130,11 @@ public final class AeroColumnModel {
     ) {
         List<Span> spans = new ArrayList<>(8);
 
-        String layer1BiomeName = null;
-        Holder<Biome> layer1BiomeHolder = null;
-        String islandBiomeName = null;
-        Holder<Biome> islandBiomeHolder = null;
-
-        if (sampleBiomes && aeroBiomeSource != null) {
-            String l1Name = aeroBiomeSource.getLayer1BiomeName(x, z);
-            layer1BiomeName = "aeroworld:" + l1Name;
-            layer1BiomeHolder = aeroBiomeSource.findAeroBiome(l1Name).orElse(null);
-
-            String isName = aeroBiomeSource.getIslandBiomeName(x, z);
-            islandBiomeName = "aeroworld:" + isName;
-            islandBiomeHolder = aeroBiomeSource.findAeroBiome(isName).orElse(null);
-        }
+        // Биомы одной кварт-ячейки общие для её колонок; биом островов считается только там, где остров дал span.
+        final AeroBiomeSource.ColumnBiomes biomes = sampleBiomes && aeroBiomeSource != null
+                ? aeroBiomeSource.columnBiomes(x, z) : AeroBiomeSource.ColumnBiomes.NONE;
+        final String layer1BiomeName = biomes.layer1Name();
+        final Holder<Biome> layer1BiomeHolder = biomes.layer1Holder();
 
         // ── 1. Layer 1 (поверхность + океан + пещера) ─────────────────────────
         if (layer1Terrain != null && minY <= Layer1TerrainGenerator.MAX_Y) {
@@ -155,10 +146,12 @@ public final class AeroColumnModel {
             int lushAirTop;
             int lushFloor;
             AeroCenote.Column cenote;
+            boolean onPlateau;
 
             if (columnCache != null && columnCache.isForChunk(x >> 4, z >> 4)) {
                 int idx = ((x & 15) << 4) | (z & 15);
                 surfaceY = columnCache.surfaceY[idx];
+                onPlateau = columnCache.plateau[idx];
                 hasCave = surfaceY >= seaLevel;
                 caveTop = hasCave ? columnCache.caveTop[idx] : Integer.MIN_VALUE;
                 caveBottom = hasCave ? columnCache.caveBottom[idx] : Integer.MAX_VALUE;
@@ -166,7 +159,9 @@ public final class AeroColumnModel {
                 lushFloor = columnCache.lushFloor[idx];
                 cenote = columnCache.cenote[idx];
             } else {
-                surfaceY = layer1Terrain.getHeight(x, z);
+                boolean[] plateauFlag = new boolean[1];
+                surfaceY = layer1Terrain.getHeight(x, z, plateauFlag);
+                onPlateau = plateauFlag[0];
                 hasCave = surfaceY >= seaLevel;
                 caveTop = hasCave ? layer1Terrain.computeCaveTop(x, z) : Integer.MIN_VALUE;
                 caveBottom = hasCave ? layer1Terrain.computeCaveBottom(x, z) : Integer.MAX_VALUE;
@@ -178,7 +173,7 @@ public final class AeroColumnModel {
             boolean hasCenote = cenote != null;
 
             int stoneTop = Math.min(surfaceY, levelMax);
-            boolean plateau = surfaceY >= seaLevel && layer1Terrain.isPlateau(x, z);
+            boolean plateau = surfaceY >= seaLevel && onPlateau;
             Layer1TerrainGenerator.BiomeSurfaceInfo surfaceInfo = plateau ? Layer1TerrainGenerator.PLATEAU_SURFACE
                     : Layer1TerrainGenerator.surfaceInfoForBiomeName(layer1BiomeName);
             Layer1TerrainGenerator.SurfaceBlocks surface = null;
@@ -295,7 +290,7 @@ public final class AeroColumnModel {
                 if (tY >= bY) {
                     Layer1TerrainGenerator.SurfaceBlocks grass = isTop <= levelMax
                             ? new Layer1TerrainGenerator.SurfaceBlocks(BS_GRASS, BS_DIRT) : null;
-                    addSurfaceColumn(spans, bY, tY, BS_STONE, grass, islandBiomeName, islandBiomeHolder);
+                    addSurfaceColumn(spans, bY, tY, BS_STONE, grass, biomes.islandName(), biomes.islandHolder());
 
                     // Деревья Layer 2 на LOD
                     if (sampleBiomes && isTop <= levelMax) {
@@ -305,14 +300,14 @@ public final class AeroColumnModel {
                                 int tb = Math.max(minY, tree.trunkBottom());
                                 int tt = Math.min(levelMax, tree.trunkTop());
                                 if (tt >= tb) {
-                                    spans.add(new Span(tb, tt, tree.log(), islandBiomeName, islandBiomeHolder));
+                                    spans.add(new Span(tb, tt, tree.log(), biomes.islandName(), biomes.islandHolder()));
                                 }
                             }
                             if (tree.hasCanopy()) {
                                 int cb = Math.max(minY, tree.canopyBottom());
                                 int ct = Math.min(levelMax, tree.canopyTop());
                                 if (ct >= cb) {
-                                    spans.add(new Span(cb, ct, tree.leaves(), islandBiomeName, islandBiomeHolder));
+                                    spans.add(new Span(cb, ct, tree.leaves(), biomes.islandName(), biomes.islandHolder()));
                                 }
                             }
                         }
@@ -320,12 +315,10 @@ public final class AeroColumnModel {
                 }
             }
             // Мосты между островами: вне радиусов островов, поэтому вне цикла выше.
-            final String bridgeBiomeName = islandBiomeName;
-            final Holder<Biome> bridgeBiomeHolder = islandBiomeHolder;
             final int bridgeMinY = minY, bridgeMaxY = levelMax;
             lowerIslands.collectBridgeBlocks(x, z, centres, (wy, block) -> {
                 if (wy >= bridgeMinY && wy <= bridgeMaxY) {
-                    spans.add(new Span(wy, wy, block, bridgeBiomeName, bridgeBiomeHolder));
+                    spans.add(new Span(wy, wy, block, biomes.islandName(), biomes.islandHolder()));
                 }
             });
         }
@@ -351,7 +344,7 @@ public final class AeroColumnModel {
                         int rb = Math.max(ring[0], minY);
                         int rt = Math.min(ring[1], levelMax);
                         if (rt >= rb) {
-                            spans.add(new Span(rb, rt, HighIslandGenerator.BS_ASTEROID, islandBiomeName, islandBiomeHolder));
+                            spans.add(new Span(rb, rt, HighIslandGenerator.BS_ASTEROID, biomes.islandName(), biomes.islandHolder()));
                         }
                     }
                 }
@@ -367,14 +360,14 @@ public final class AeroColumnModel {
                 }
                 if (cavityBottom <= cavityTop) {
                     int fb = Math.max(bodyBottom, minY), ft = Math.min(cavityBottom - 1, levelMax);
-                    if (ft >= fb) spans.add(new Span(fb, ft, BS_STONE, islandBiomeName, islandBiomeHolder));
+                    if (ft >= fb) spans.add(new Span(fb, ft, BS_STONE, biomes.islandName(), biomes.islandHolder()));
                     int cb = Math.max(cavityTop + 1, minY), ct = Math.min(bodyTop, levelMax);
-                    if (ct >= cb) spans.add(new Span(cb, ct, BS_STONE, islandBiomeName, islandBiomeHolder));
+                    if (ct >= cb) spans.add(new Span(cb, ct, BS_STONE, biomes.islandName(), biomes.islandHolder()));
                 } else {
                     int bY = Math.max(bodyBottom, minY);
                     int tY = Math.min(bodyTop, levelMax);
                     if (tY >= bY) {
-                        spans.add(new Span(bY, tY, BS_STONE, islandBiomeName, islandBiomeHolder));
+                        spans.add(new Span(bY, tY, BS_STONE, biomes.islandName(), biomes.islandHolder()));
                     }
                 }
                 // Структуры Layer 3 на LOD: End City на планетах (6.3).
@@ -387,7 +380,7 @@ public final class AeroColumnModel {
                     int sb = Math.max(minY, city.bottomY());
                     int st = Math.min(levelMax, city.topY());
                     if (st >= sb) {
-                        spans.add(new Span(sb, st, city.state(), islandBiomeName, islandBiomeHolder));
+                        spans.add(new Span(sb, st, city.state(), biomes.islandName(), biomes.islandHolder()));
                     }
                 }
             }
@@ -409,7 +402,7 @@ public final class AeroColumnModel {
                     int bY = Math.max(capBottom, minY);
                     int tY = Math.min(capTop, levelMax);
                     if (capTop >= capBottom && tY >= bY) { // иначе колонка вне купола
-                        spans.add(new Span(bY, tY, BS_STONE, islandBiomeName, islandBiomeHolder));
+                        spans.add(new Span(bY, tY, BS_STONE, biomes.islandName(), biomes.islandHolder()));
                     }
                 }
 
@@ -420,7 +413,7 @@ public final class AeroColumnModel {
                         int tb = Math.max(r[0], minY);
                         int tt = Math.min(r[1], levelMax);
                         if (tt >= tb) {
-                            spans.add(new Span(tb, tt, BS_STONE, islandBiomeName, islandBiomeHolder));
+                            spans.add(new Span(tb, tt, BS_STONE, biomes.islandName(), biomes.islandHolder()));
                         }
                     }
                 }

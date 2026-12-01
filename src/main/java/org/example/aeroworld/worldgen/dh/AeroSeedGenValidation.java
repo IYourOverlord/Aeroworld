@@ -9,6 +9,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import org.example.aeroworld.worldgen.AeroWorldChunkGenerator;
+import org.example.aeroworld.worldgen.biome.AeroBiomeSource;
 import org.example.aeroworld.worldgen.column.AeroColumnModel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,7 +53,9 @@ public class AeroSeedGenValidation {
 
         Random rng = new Random(level.getSeed() ^ 0xFEEDFACECAFEL);
         int mismatches = 0;
+        int biomeMismatches = 0;
         int checked = 0;
+        AeroBiomeSource biomeSource = aeroGen.getAeroBiomeSource();
 
         long t0 = System.currentTimeMillis();
 
@@ -102,6 +105,25 @@ public class AeroSeedGenValidation {
             if (colMismatch) {
                 mismatches++;
             }
+
+            // 4. Биомы: columnBiomes (одна запись на кварт-ячейку) против прямых формул. Два прохода по колонкам, пересекающим
+            // границу ячейки: первый заполняет кэш, второй читает из него.
+            if (biomeSource != null) {
+                biomeLoop:
+                for (int pass = 0; pass < 2; pass++) {
+                    for (int d = 0; d < 8; d++) {
+                        AeroBiomeSource.ColumnBiomes cb = biomeSource.columnBiomes(x + d, z + d);
+                        if (!("aeroworld:" + biomeSource.getLayer1BiomeName(x + d, z + d)).equals(cb.layer1Name())
+                                || !("aeroworld:" + biomeSource.getIslandBiomeName(x + d, z + d)).equals(cb.islandName())) {
+                            if (biomeMismatches++ < 20) {
+                                LOGGER.warn("[SeedGenValidation] Biome mismatch at ({}, {}): cached {} / {}", x + d, z + d,
+                                        cb.layer1Name(), cb.islandName());
+                            }
+                            break biomeLoop;
+                        }
+                    }
+                }
+            }
             checked++;
         }
 
@@ -109,14 +131,15 @@ public class AeroSeedGenValidation {
         final int finalMismatches = mismatches;
         final int finalChecked = checked;
 
-        LOGGER.info("[SeedGenValidation] Validation completed in {} ms: {} columns checked, {} mismatches found.",
-                elapsedMs, finalChecked, finalMismatches);
+        final int finalBiomeMismatches = biomeMismatches;
+        LOGGER.info("[SeedGenValidation] Validation completed in {} ms: {} columns checked, {} mismatches found, {} biome mismatches.",
+                elapsedMs, finalChecked, finalMismatches, finalBiomeMismatches);
 
         source.sendSuccess(() -> Component.literal(String.format(
-                "Validation completed in %d ms: %d columns checked, %d mismatches found (%.3f%% mismatch rate).",
-                elapsedMs, finalChecked, finalMismatches, (finalMismatches * 100.0 / finalChecked)
+                "Validation completed in %d ms: %d columns checked, %d mismatches found (%.3f%% mismatch rate), %d biome mismatches.",
+                elapsedMs, finalChecked, finalMismatches, (finalMismatches * 100.0 / finalChecked), finalBiomeMismatches
         )), true);
 
-        return finalMismatches == 0 ? 1 : 0;
+        return finalMismatches == 0 && finalBiomeMismatches == 0 ? 1 : 0;
     }
 }

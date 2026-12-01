@@ -508,15 +508,25 @@ public class Layer1TerrainGenerator {
      * Горы (низкая эрозия): могут подниматься выше Y=20 (до 60..120+).
      */
     public int getHeight(int wx, int wz) {
-        return height(wx, wz, true);
+        return height(wx, wz, true, null);
+    }
+
+    /**
+     * То же, что {@link #getHeight(int, int)}, и заодно {@code plateauOut[0]}: колонка на плато по рельефу (маска + суша +
+     * вне хребтов), без учёта температуры. Континентальность, хребет и маска берутся те, что уже посчитала высота, отдельного
+     * прохода по шуму нет. Реальные чанки берут биом из экземпляра-поля {@code ChunkGenerator}, где Layer1 не применён и
+     * плато всегда 0, поэтому поверхность плато ({@link SurfaceType#STRATA}) выбирается по этой маске, а не по биому чанка.
+     */
+    public int getHeight(int wx, int wz, boolean[] plateauOut) {
+        return height(wx, wz, true, plateauOut);
     }
 
     /** Высота без мостов плато: дно каньона под мостом (нужно для пустоты под ним). */
     public int getHeightNoBridge(int wx, int wz) {
-        return height(wx, wz, false);
+        return height(wx, wz, false, null);
     }
 
-    private int height(int wx, int wz, boolean bridges) {
+    private int height(int wx, int wz, boolean bridges, boolean[] plateauOut) {
         double continentality = getContinentality(wx, wz);
         double erosion = getErosion(wx, wz);
         double macro = heightNoise.fbm2D(wx * 0.003, wz * 0.003, 5, 2.0, 0.5);
@@ -567,11 +577,13 @@ public class Layer1TerrainGenerator {
 
         // Плато ashen_plateau: кайма из плит (подъём + террасы шагом 6) и каньон в центре. До рек: на плато высота > 50,
         // lowland гасит реки сам. Маска берётся из getPlateauMask, той же функции, что выбирает биом.
+        double plateauMask = 0.0;
         if (PlateauTerrace.gate(continentality, ridge) > 0.0) {
             double pn = plateauNoise.fbm2D(wx * PlateauTerrace.NOISE_FREQ, wz * PlateauTerrace.NOISE_FREQ, 3, 2.0, 0.5);
-            height = PlateauTerrace.column(plateauNoise, height, wx, wz,
-                    PlateauTerrace.mask(pn, continentality, ridge), bridges);
+            plateauMask = PlateauTerrace.mask(pn, continentality, ridge);
+            height = PlateauTerrace.column(plateauNoise, height, wx, wz, plateauMask, bridges);
         }
+        if (plateauOut != null) plateauOut[0] = PlateauTerrace.isPlateauBiome(plateauMask, continentality, ridge, 0.0);
 
         // Реки и озёра: сеть стекает к океану и озёрам (AeroRiverNetwork), русла и чаши уходят под уровень моря,
         // воду доливает обычная заливка. В горах и на высокой суше реки гасятся: они кончаются у подножия, а не
@@ -637,17 +649,6 @@ public class Layer1TerrainGenerator {
      */
     public double getPlateauMask(int wx, int wz) {
         return getPlateauMask(wx, wz, getContinentality(wx, wz), getRidgeStrength(wx, wz));
-    }
-
-    /**
-     * Колонка на плато по рельефу (маска + суша + вне хребтов), без учёта температуры. Реальные чанки берут биом из
-     * экземпляра-поля {@code ChunkGenerator}, где Layer1 не применён и плато всегда 0, поэтому поверхность плато
-     * ({@link SurfaceType#STRATA}) выбирается по той же маске, что поднимает высоту, а не по биому чанка.
-     */
-    public boolean isPlateau(int wx, int wz) {
-        double c = getContinentality(wx, wz);
-        double r = getRidgeStrength(wx, wz);
-        return PlateauTerrace.isPlateauBiome(getPlateauMask(wx, wz, c, r), c, r, 0.0);
     }
 
     /** Поверхность плато: то же, что даёт биом {@code ashen_plateau}. */
@@ -1184,7 +1185,7 @@ public class Layer1TerrainGenerator {
 
                 int surfaceY = cache.surfaceY[idx];
                 Holder<Biome> biomeHolder = biomeGetter.apply(wx, wz);
-                boolean plateau = isPlateau(wx, wz);
+                boolean plateau = cache.plateau[idx];
                 BiomeSurfaceInfo info = plateau ? PLATEAU_SURFACE : getSurfaceInfo(biomeHolder);
 
                 boolean underWater = surfaceY < SEA_LEVEL;

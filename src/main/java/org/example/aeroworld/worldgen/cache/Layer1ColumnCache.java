@@ -20,6 +20,9 @@ public final class Layer1ColumnCache {
     /** Верхний блок пола lush-полости (имеет смысл только при lushAirTop != LUSH_NONE). */
     public final short[] lushFloor = new short[256];
 
+    /** Колонка на плато по рельефу ({@link Layer1TerrainGenerator#getHeight(int, int, boolean[])}), не зависит от высоты. */
+    public final boolean[] plateau = new boolean[256];
+
     /** Профиль колонки сенота или null, если колонка вне сенота. */
     public final org.example.aeroworld.worldgen.layer.AeroCenote.Column[] cenote =
             new org.example.aeroworld.worldgen.layer.AeroCenote.Column[256];
@@ -36,6 +39,7 @@ public final class Layer1ColumnCache {
 
         int startX = cx << 4;
         int startZ = cz << 4;
+        boolean[] onPlateau = new boolean[1];
 
         for (int lx = 0; lx < 16; lx++) {
             int wx = startX + lx;
@@ -44,8 +48,9 @@ public final class Layer1ColumnCache {
                 int wz = startZ + lz;
                 int idx = xOffset | lz;
 
-                int sY = generator.getHeight(wx, wz);
+                int sY = generator.getHeight(wx, wz, onPlateau);
                 this.surfaceY[idx] = (short) sY;
+                this.plateau[idx] = onPlateau[0];
 
                 this.cenote[idx] = generator.cenoteColumn(wx, wz);
 
