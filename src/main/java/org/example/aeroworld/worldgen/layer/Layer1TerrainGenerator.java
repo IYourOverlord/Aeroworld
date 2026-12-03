@@ -284,12 +284,20 @@ public class Layer1TerrainGenerator {
         return seed;
     }
 
-    private final ThreadLocal<Layer1ColumnCache> columnCache =
-            ThreadLocal.withInitial(Layer1ColumnCache::new);
+    /**
+     * 16 кэшей на поток, слот = (x & 3, z & 3): любые 4x4 соседних чанка (батч DH, окно 3x3) без конфликтов. DH гонит
+     * {@code fillFromNoise} по всему окну, затем {@code buildSurface} по тому же окну на том же потоке; с одним слотом каждый
+     * чанк считал ~27 октав шума на 256 колонок (+ реки, сенот, пещеры) дважды. Кэш чанка считается чистой функцией сида.
+     */
+    private final ThreadLocal<Layer1ColumnCache[]> columnCache =
+            ThreadLocal.withInitial(() -> new Layer1ColumnCache[16]);
 
     public Layer1ColumnCache getColumnCache(int chunkX, int chunkZ) {
-        Layer1ColumnCache cache = columnCache.get();
-        cache.initForChunk(chunkX, chunkZ, this);
+        Layer1ColumnCache[] ring = columnCache.get();
+        int slot = ((chunkX & 3) << 2) | (chunkZ & 3);
+        Layer1ColumnCache cache = ring[slot];
+        if (cache == null) cache = ring[slot] = new Layer1ColumnCache();
+        cache.initForChunk(chunkX, chunkZ, this); // тот же чанк в слоте: возвращается сразу
         return cache;
     }
 

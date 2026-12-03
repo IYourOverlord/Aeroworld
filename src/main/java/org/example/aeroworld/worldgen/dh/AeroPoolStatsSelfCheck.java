@@ -55,6 +55,12 @@ public final class AeroPoolStatsSelfCheck {
         p.record(3, 1_000_000L, 2_000_000L, 1_500_000L);
         assert !p.drain(1.0, 14).contains("samples="); // срезы обнулены
 
+        // окно без задач, но со срезами: строка есть и содержит занятость пулов; без срезов и задач null
+        AeroPoolStats.sample(true, new int[]{9, 1, 2, 0, 0}, new int[]{50, 0, 0, 0, 0}, new long[]{0, 0, 0, 0, 0}, new double[]{100, 0, 0, 0, 0});
+        String idle = new AeroPoolStats(true).drain(1.0, 14);
+        assert idle != null && idle.startsWith("tasks=0 threads=14 | samples=1 wg paused 0% | avg running wg=9.0 prop=1.0 render=2.0") : idle;
+        assert new AeroPoolStats(true).drain(1.0, 14) == null : "окно без задач и срезов";
+
         System.out.println("AeroPoolStatsSelfCheck: all checks passed");
     }
 }

@@ -37,6 +37,7 @@ import org.example.aeroworld.worldgen.cache.ChunkKey;
 import org.example.aeroworld.worldgen.util.ChunkAccessWriter;
 import org.example.aeroworld.worldgen.util.ChunkWriter;
 import org.example.aeroworld.worldgen.util.SectionDirectChunkWriter;
+import org.example.aeroworld.worldgen.dh.AeroGenStageStats;
 
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import java.util.List;
@@ -266,6 +267,9 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
         return new NoiseColumn(minY, states);
     }
 
+    /** -Daeroworld.syncBiomes=true: createBiomes без шумового чанка и фонового пула MC (по умолчанию выключено, см. createBiomes). */
+    private static final boolean SYNC_BIOMES = Boolean.getBoolean("aeroworld.syncBiomes");
+
     /**
      * Флаг для {@code NetherFortressStructureMixin}: генерация piece'ов
      * структуры (в т.ч. {@code moveInsideHeights}) идёт глубоко внутри
@@ -283,11 +287,13 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
                                  ChunkAccess chunk,
                                  StructureTemplateManager structureTemplateManager) {
         IS_GENERATING.set(true);
+        long t0 = AeroGenStageStats.start();
         try {
             super.createStructures(registryAccess, structureState, structureManager,
                     chunk, structureTemplateManager);
         } finally {
             IS_GENERATING.set(false);
+            AeroGenStageStats.end(AeroGenStageStats.STRUCTS, t0);
         }
 
         if (!seedInitialized) {
@@ -365,7 +371,18 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
             RandomState randomState, Blender blender,
             StructureManager structureManager, ChunkAccess chunk) {
         init(randomState);
-        return super.createBiomes(randomState, blender, structureManager, chunk);
+        long t0 = AeroGenStageStats.start();
+        if (SYNC_BIOMES) {
+            // Ванильная createBiomes строит шумовой чанк (его биомный фильтр Aero не использует) и уходит в фоновый пул MC, а поток DH
+            // ждёт join. Здесь биомы заполняются на текущем потоке тем же источником (fieldBiomeSource) и климатическим сэмплером
+            // randomState; BelowZeroRetrogen не нужен: чанков старых миров в Aero нет.
+            chunk.fillBiomesFromNoise(blender.getBiomeResolver(fieldBiomeSource()), randomState.sampler());
+            AeroGenStageStats.end(AeroGenStageStats.BIOMES, t0);
+            return CompletableFuture.completedFuture(chunk);
+        }
+        CompletableFuture<ChunkAccess> future = super.createBiomes(randomState, blender, structureManager, chunk);
+        return AeroGenStageStats.ENABLED
+                ? future.whenComplete((c, e) -> AeroGenStageStats.end(AeroGenStageStats.BIOMES, t0)) : future;
     }
 
     @Override
@@ -374,6 +391,7 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
             StructureManager structureManager, ChunkAccess chunk) {
 
         init(randomState);
+        long t0 = AeroGenStageStats.start();
 
         int chunkX = chunk.getPos().x;
         int chunkZ = chunk.getPos().z;
@@ -417,6 +435,7 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
 
         Heightmap.primeHeightmaps(chunk, Set.of(Heightmap.Types.OCEAN_FLOOR_WG, Heightmap.Types.WORLD_SURFACE_WG));
 
+        AeroGenStageStats.end(AeroGenStageStats.NOISE, t0);
         return CompletableFuture.completedFuture(chunk);
     }
 
@@ -424,9 +443,11 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
     public void buildSurface(WorldGenRegion region, StructureManager structureManager,
                              RandomState random, ChunkAccess chunk) {
         init(random);
+        long t0 = AeroGenStageStats.start();
         if (layer1Terrain != null) {
             layer1Terrain.buildSurface(chunk, (wx, wz) -> chunk.getNoiseBiome(wx >> 2, Layer1TerrainGenerator.SEA_LEVEL >> 2, wz >> 2));
         }
+        AeroGenStageStats.end(AeroGenStageStats.SURFACE, t0);
     }
 
     @Override
@@ -447,7 +468,9 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
         }
 
         // Делегируем стандартную декорацию биомов ванильному пайплайну (структуры, растительность)
+        long t = AeroGenStageStats.start();
         super.applyBiomeDecoration(region, chunk, structureManager);
+        t = AeroGenStageStats.lap(AeroGenStageStats.VANILLA, t);
 
         // ── Постфактум-зачистка невалидных структур ────────────────────────────
         // createStructures инвалидирует StructureStart раньше (STRUCTURE_STARTS/
@@ -471,9 +494,11 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
             structureValidator.postPlacementCleanup(region, chunk,
                     region.registryAccess(), cleanupHeightSampler);
         }
+        t = AeroGenStageStats.lap(AeroGenStageStats.CLEANUP, t);
 
         // Удаляем ванильные руды, просочившиеся через biome features (Layer 1)
         Layer1OreFilter.applyToChunk(chunk);
+        t = AeroGenStageStats.lap(AeroGenStageStats.ORE, t);
 
         if (lowerIslands != null) {
             lowerIslands.clearVanillaVegetationInCentralZone(region, chunk);
@@ -492,6 +517,7 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
 
         // Островная каменная ступенчатая опора под Ancient City в пещере
         AncientCityIslandSupportPlacer.placeSupportForChunk(region, chunk);
+        AeroGenStageStats.lap(AeroGenStageStats.TAIL, t);
     }
 
 

@@ -217,6 +217,8 @@ public class AeroThroughputLimits {
                             drainAnalyticSummary(elapsedSec));
                     String pool = poolStats.drain(elapsedSec, distantHorizonsThreadCount());
                     if (pool != null) LOGGER.info("[AeroWorld DH SeedGen] Pool: {}", pool);
+                    String gen = AeroGenStageStats.ENABLED ? AeroGenStageStats.drain(elapsedSec) : null;
+                    if (gen != null) LOGGER.info("[AeroWorld DH SeedGen] GenStages: {}", gen);
                     String prop = AeroPropStats.ENABLED ? AeroPropStats.drain(elapsedSec) : null;
                     if (prop != null) LOGGER.info("[AeroWorld DH SeedGen] Prop: {}", prop);
                     String adj = AeroAdjReadStats.ENABLED ? AeroAdjReadStats.drain(elapsedSec) : null;

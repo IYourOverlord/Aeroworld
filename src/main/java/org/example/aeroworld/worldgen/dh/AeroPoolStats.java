@@ -117,7 +117,7 @@ final class AeroPoolStats {
         afterMaxNs.accumulateAndGet(Math.max(0L, total - body), Math::max);
     }
 
-    /** Итог окна и обнуление счётчиков; {@code null}, если задач не было. */
+    /** Итог окна и обнуление счётчиков; без задач только срезы пулов, {@code null}, если нет и их. */
     String drain(double elapsedSec, int threads) {
         long tn = 0, tw = 0, tt = 0, tb = 0;
         StringBuilder per = new StringBuilder();
@@ -129,7 +129,11 @@ final class AeroPoolStats {
                     .append(" body=").append(ms(b, c)).append(" after=").append(ms(Math.max(0L, t - b), c));
         }
         long waitMax = waitMaxNs.getAndSet(0), afterMax = afterMaxNs.getAndSet(0);
-        if (tn == 0) return null;
+        if (tn == 0) {
+            // окно без аналитических задач (например, только реальные листья): срезы занятости пулов всё равно нужны
+            String samples = drainSamples(threads, elapsedSec);
+            return samples.isEmpty() ? null : "tasks=0 threads=" + threads + samples;
+        }
         double capacityNs = elapsedSec * 1e9 * Math.max(1, threads);
         String line = String.format(Locale.ROOT,
                 "tasks=%d threads=%d busy=%.0f%% (body %.0f%% + after-body %.0f%%) | queue wait avg %s ms max %d ms | after-body max %d ms | per detail (avg ms):%s",

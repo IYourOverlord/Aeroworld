@@ -65,6 +65,11 @@ public final class DhWorldGenBorderMixinPlugin implements IMixinConfigPlugin
 		{
 			return false;
 		}
+		// Лёгкие чанки кольца батча DH: только при -Daeroworld.dhLeanRing=true, либо при -Daeroworld.dhPoolStats=true (замер стадии ring).
+		if (mixinClassName.endsWith(".LeanRingMixin") && !Boolean.getBoolean("aeroworld.dhLeanRing") && !Boolean.getBoolean("aeroworld.dhPoolStats"))
+		{
+			return false;
+		}
 		// Склейка перезагрузок секций (этап 5б): по умолчанию включена (2500 мс, как в AeroReloadCoalescer), -Daeroworld.dhReloadQuietMs=0 выключает.
 		if (mixinClassName.endsWith(".ReloadCoalesceMixin") && Long.getLong("aeroworld.dhReloadQuietMs", 2500L) <= 0)
 		{

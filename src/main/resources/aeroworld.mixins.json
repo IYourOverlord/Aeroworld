@@ -6,6 +6,7 @@
   "plugin": "org.example.aeroworld.mixin.dh.DhWorldGenBorderMixinPlugin",
   "mixins": [
     "BatchGenerationEnvironmentNeoforgeMixin",
+    "LeanRingMixin",
     "LodRenderSectionAdjDiagMixin",
     "TranslucentAdjWallMixin",
     "RetrievalQueueLimitMixin",
