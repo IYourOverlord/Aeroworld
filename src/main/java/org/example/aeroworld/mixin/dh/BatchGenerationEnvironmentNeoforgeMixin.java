@@ -1,6 +1,5 @@
 package org.example.aeroworld.mixin.dh;
 
-import net.minecraft.world.level.ChunkPos;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -96,7 +95,7 @@ public abstract class BatchGenerationEnvironmentNeoforgeMixin
 			),
 			remap = false
 	)
-	private static Iterator<ChunkPos> aeroworld$expandExistingChunkIteratorBorder(
+	private static Iterator<?> aeroworld$expandExistingChunkIteratorBorder(
 			int genMinX, int genMinZ, int width, int extraRadius)
 	{
 		return com.seibel.distanthorizons.common.wrappers.worldGeneration.ChunkPosGenStream
@@ -117,7 +116,7 @@ public abstract class BatchGenerationEnvironmentNeoforgeMixin
 			),
 			remap = false
 	)
-	private static Iterator<ChunkPos> aeroworld$expandEmptyChunkIteratorBorder(
+	private static Iterator<?> aeroworld$expandEmptyChunkIteratorBorder(
 			int genMinX, int genMinZ, int width, int extraRadius)
 	{
 		return com.seibel.distanthorizons.common.wrappers.worldGeneration.ChunkPosGenStream

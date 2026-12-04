@@ -1,5 +1,6 @@
 package org.example.aeroworld.mixin.dh;
 
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.AbstractDhApiRenderDefinition;
 import com.seibel.distanthorizons.core.dataObjects.fullData.sources.FullDataSourceV2;
 import com.seibel.distanthorizons.core.dataObjects.render.ColumnRenderSource;
 import com.seibel.distanthorizons.core.dataObjects.transformers.FullDataToRenderDataTransformer;
@@ -25,10 +26,12 @@ public class StandInTerrainMixin {
     @Shadow private IClientLevelWrapper clientLevelWrapper;
     @Shadow private FullDataSourceProviderV2 fullDataSourceProvider;
 
-    @Inject(method = "getRenderSourceForPos(JLcom/seibel/distanthorizons/core/enums/EDhDirection;)"
+    @Inject(method = "getRenderSourceForPos(JLcom/seibel/distanthorizons/core/enums/EDhDirection;"
+            + "Lcom/seibel/distanthorizons/api/interfaces/render/renderDef/AbstractDhApiRenderDefinition;)"
             + "Lcom/seibel/distanthorizons/core/dataObjects/render/ColumnRenderSource;",
             at = @At("RETURN"), cancellable = true)
     private void aeroworld$standInTerrain(long pos, EDhDirection direction,
+                                          AbstractDhApiRenderDefinition renderDefinition,
                                           CallbackInfoReturnable<ColumnRenderSource> cir) {
         ColumnRenderSource source = cir.getReturnValue();
         if (source != null && !source.isEmpty()) {
@@ -97,7 +100,7 @@ public class StandInTerrainMixin {
             }
 
             ColumnRenderSource standIn = FullDataToRenderDataTransformer.transformFullDataToRenderSource(
-                    current, this.clientLevelWrapper);
+                    current, this.clientLevelWrapper, renderDefinition);
 
             if (current != validParent) {
                 current.close();
