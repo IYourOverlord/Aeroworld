@@ -485,7 +485,7 @@ Dimension: min_y -64, height 2096, `getGenDepth` 2164, `getSeaLevel` 0 (dimensio
    - api: target: FullDataSourceProviderV2#getAdjForDirection (@Redirect + RETURN); uses AeroAdjReadStats
    - uses: AeroAdjReadStats
 - **BatchGenerationEnvironmentNeoforgeMixin** [mixin-dh] class, 126L - Three @Redirects in generateChunks of DH's neoforge chunk generator: replace the MAX_WORLD_GEN_CHUNK_BORDER_NEEDED constant with WORLD_GEN_BORDER and add WORLD_GEN_BORDER to extraRadius of both getIterator calls (-Daeroworld.dhBorder, default 0 = no extra border).
-   - api: target: DhChunkGenerator_neoforge#generateChunks; uses AeroThroughputLimits
+   - api: target: DhChunkGenerator#generateChunks; uses AeroThroughputLimits
    - uses: AeroThroughputLimits
 - **CanQueueStatsMixin** [mixin-dh] class, 72L - Measurement only: why canQueueRetrievalNow admits or refuses tasks, queue depth, unsaved counts. Gated by -Daeroworld.dhStatsMixins.
    - api: target: GeneratedFullDataSourceProvider#canQueueRetrievalNow, setEstimatedRemainingRetrievalChunkCount (HEAD/RETURN); uses AeroHybridStats
@@ -498,8 +498,8 @@ Dimension: min_y -64, height 2096, `getGenDepth` 2164, `getSeaLevel` 0 (dimensio
 - **GeneratorBusyMixin** [mixin-dh] class, 32L - When DH reports the generation queue busy and a world-gen executor exists, reports busy only if in-progress tasks exceed DH thread count x IN_FLIGHT_SCALE (4); records the check in AeroThroughputLimits (BacklogGate).
    - api: target: WorldGenerationQueue#isGeneratorBusy (RETURN, cancellable)
    - uses: AeroThroughputLimits
-- **LeanRingMixin** [mixin-dh] class, 117L - One mixin for the DH batch generator (all injects require = 0): probes around generateChunks (batch), CreateProtoChunkWrapper (ring), generateDirect (direct), bakeChunkBlockLighting (light) and createDhHeightMaps (hmap), plus LodDataBuilder#createFromChunk (lodbuild) and ChunkFileReader#CreateProtoChunk replaces the height argument of the chunk constructor through AeroLeanRing. Targets are the neoforge variants that run in the game (DhChunkGenerator_neoforge, ChunkFileReader_neoforge; the plain ChunkFileReader as fallback). Applied only with dhLeanRing or dhPoolStats.
-   - api: target: DhChunkGenerator_neoforge#generateChunks and #generateDirect (HEAD, RETURN, INVOKE before/after), ChunkFileReader_neoforge#CreateProtoChunk (@ModifyArg index 2); uses AeroLeanRing
+- **LeanRingMixin** [mixin-dh] class, 117L - One mixin for the DH batch generator (all injects require = 0): probes around generateChunks (batch), CreateProtoChunkWrapper (ring), generateDirect (direct), bakeChunkBlockLighting (light) and createDhHeightMaps (hmap), plus LodDataBuilder#createFromChunk (lodbuild) and ChunkFileReader#CreateProtoChunk replaces the height argument of the chunk constructor through AeroLeanRing. Targets are the neoforge variants that run in the game (DhChunkGenerator, ChunkFileReader; the plain ChunkFileReader as fallback). Applied only with dhLeanRing or dhPoolStats.
+   - api: target: DhChunkGenerator#generateChunks and #generateDirect (HEAD, RETURN, INVOKE before/after), ChunkFileReader#CreateProtoChunk (@ModifyArg index 2); uses AeroLeanRing
    - uses: AeroGenStageStats, AeroLeanRing
 - **LodQuadTreeRealRadiusMixin** [mixin-dh] class, 25L - calcDetailLevelFromDistance returns the max detail level for any distance within the real-chunk radius (config realChunkRadius << 4 blocks), so leaves near the player stay at full detail. NOT REGISTERED in any mixins.json: inactive.
    - api: target: LodQuadTree#calcDetailLevelFromDistance (HEAD, cancellable); uses AeroThroughputLimits

@@ -40,13 +40,6 @@ public class AeroColumnWriter {
         } catch (Throwable t) {
             LOGGER.debug("Could not resolve IWrapperFactory from SingletonInjector: {}", t.getMessage());
         }
-        if (factory == null) {
-            try {
-                factory = com.seibel.distanthorizons.common.wrappers.WrapperFactory_neoforge.INSTANCE;
-            } catch (Throwable t) {
-                LOGGER.warn("Could not resolve WrapperFactory_neoforge.INSTANCE: {}", t.getMessage());
-            }
-        }
         this.wrapperFactory = factory;
         initFallbacks();
     }

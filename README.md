@@ -98,7 +98,7 @@ Benefits:
 * Faster distant terrain generation
 * Reduced chunk generation overhead
 * Improved scalability for extremely large worlds
-* Specialized optimizations for Distant Horizons 3.3.x
+* Specialized optimizations for Distant Horizons 3.4.x
 
 The integration is optional and automatically disables itself when Distant Horizons is not installed.
 
@@ -177,7 +177,7 @@ The integration is optional and automatically disables itself when Distant Horiz
 ### Supported
 
 * NeoForge 1.21.1
-* Distant Horizons 3.3.x
+* Distant Horizons 3.4.x
 * Physical Structures
 
 ### Optional

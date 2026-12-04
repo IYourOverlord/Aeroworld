@@ -8,7 +8,7 @@ import java.util.concurrent.atomic.AtomicLongArray;
  * ({@code AeroWorldChunkGenerator}: вызывается и серверными потоками, и пулом DH). Стадии: biomes (стенка: у ванильной
  * {@code createBiomes} работа идёт в фоновом пуле MC), structs (ванильные createStructures), noise, surface,
  * vanilla (super.applyBiomeDecoration), cleanup (postPlacementCleanup), ore (Layer1OreFilter), tail (острова, vault/trial,
- * Ancient City). Стадии DH ({@link AeroLeanRing}, миксин на {@code DhChunkGenerator_neoforge}): ring (создание «пустых»
+ * Ancient City). Стадии DH ({@link AeroLeanRing}, миксин на {@code DhChunkGenerator}): ring (создание «пустых»
  * чанков-заглушек вокруг батча), light (блочный свет), hmap (высотные карты DH), direct (все вызовы generateDirect: шаги
  * генерации плюс свет и карты высот внутри них), batch (весь generateChunks на батч 4x4) и lodbuild (LodDataBuilder.createFromChunk,
  * упаковка чанка в данные LOD: после batch на том же потоке, вызывается и из других путей DH).

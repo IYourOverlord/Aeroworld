@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import java.util.Iterator;
 
 /**
- * DH 3.3.x: BatchGenerationEnvironment_neoforge переименован в DhChunkGenerator_neoforge,
+ * DH 3.3.x: BatchGenerationEnvironment_neoforge переименован в DhChunkGenerator,
  * generateEvent() -> generateChunks(ChunkGenEvent_neoforge). Ниже в тексте старые имена
  * (BatchGenerationEnvironment / generateEvent) означают их. В generateChunks() три вызова
  * getIterator: ordinal 0 (extraRadius 0) и ordinal 1 (extraRadius 8) расширяются,
@@ -43,7 +43,7 @@ import java.util.Iterator;
  * refSize = widthInChunks - 1 + borderSize * 2 (см. regionChunks /
  * DhLitWorldGenRegion_neoforge), но карту чанков chunkWrappersByDhPos,
  * из которой fallbackChunkGetterFunc берёт чанки, заполняют два
- * ChunkPosGenStream_neoforge.getIterator(...) вызова с extraRadius,
+ * ChunkPosGenStream.getIterator(...) вызова с extraRadius,
  * НЕ учитывающим borderSize (0 и 8 — фиксированные значения ванильного
  * кода DH). На периферии увеличенного региона (в кольце шириной
  * borderSize) чанков в карте нет -> chunkWrappersByDhPos.get(...)
@@ -59,7 +59,7 @@ import java.util.Iterator;
  * читаются/создаются наравне с чанками самого батча, и
  * fallbackChunkGetterFunc больше не встречает отсутствующих ключей.
  */
-@Mixin(targets = "com.seibel.distanthorizons.common.wrappers.worldGeneration.DhChunkGenerator_neoforge", remap = false)
+@Mixin(targets = "com.seibel.distanthorizons.common.wrappers.worldGeneration.DhChunkGenerator", remap = false)
 public abstract class BatchGenerationEnvironmentNeoforgeMixin
 {
 	// Border общий для трёх редиректов ниже: AeroThroughputLimits.WORLD_GEN_BORDER (-Daeroworld.dhBorder, по умолчанию 0).
@@ -69,7 +69,7 @@ public abstract class BatchGenerationEnvironmentNeoforgeMixin
 			method = "generateChunks",
 			at = @At(
 					value = "FIELD",
-					target = "Lcom/seibel/distanthorizons/common/wrappers/worldGeneration/DhChunkGenerator_neoforge;MAX_WORLD_GEN_CHUNK_BORDER_NEEDED:I",
+					target = "Lcom/seibel/distanthorizons/common/wrappers/worldGeneration/DhChunkGenerator;MAX_WORLD_GEN_CHUNK_BORDER_NEEDED:I",
 					opcode = org.objectweb.asm.Opcodes.GETSTATIC
 			),
 			remap = false
@@ -91,7 +91,7 @@ public abstract class BatchGenerationEnvironmentNeoforgeMixin
 			method = "generateChunks",
 			at = @At(
 					value = "INVOKE",
-					target = "Lcom/seibel/distanthorizons/common/wrappers/worldGeneration/ChunkPosGenStream_neoforge;getIterator(IIII)Ljava/util/Iterator;",
+					target = "Lcom/seibel/distanthorizons/common/wrappers/worldGeneration/ChunkPosGenStream;getIterator(IIII)Ljava/util/Iterator;",
 					ordinal = 0
 			),
 			remap = false
@@ -99,7 +99,7 @@ public abstract class BatchGenerationEnvironmentNeoforgeMixin
 	private static Iterator<ChunkPos> aeroworld$expandExistingChunkIteratorBorder(
 			int genMinX, int genMinZ, int width, int extraRadius)
 	{
-		return com.seibel.distanthorizons.common.wrappers.worldGeneration.ChunkPosGenStream_neoforge
+		return com.seibel.distanthorizons.common.wrappers.worldGeneration.ChunkPosGenStream
 				.getIterator(genMinX, genMinZ, width, extraRadius + org.example.aeroworld.worldgen.dh.AeroThroughputLimits.WORLD_GEN_BORDER);
 	}
 
@@ -112,7 +112,7 @@ public abstract class BatchGenerationEnvironmentNeoforgeMixin
 			method = "generateChunks",
 			at = @At(
 					value = "INVOKE",
-					target = "Lcom/seibel/distanthorizons/common/wrappers/worldGeneration/ChunkPosGenStream_neoforge;getIterator(IIII)Ljava/util/Iterator;",
+					target = "Lcom/seibel/distanthorizons/common/wrappers/worldGeneration/ChunkPosGenStream;getIterator(IIII)Ljava/util/Iterator;",
 					ordinal = 1
 			),
 			remap = false
@@ -120,7 +120,7 @@ public abstract class BatchGenerationEnvironmentNeoforgeMixin
 	private static Iterator<ChunkPos> aeroworld$expandEmptyChunkIteratorBorder(
 			int genMinX, int genMinZ, int width, int extraRadius)
 	{
-		return com.seibel.distanthorizons.common.wrappers.worldGeneration.ChunkPosGenStream_neoforge
+		return com.seibel.distanthorizons.common.wrappers.worldGeneration.ChunkPosGenStream
 				.getIterator(genMinX, genMinZ, width, extraRadius + org.example.aeroworld.worldgen.dh.AeroThroughputLimits.WORLD_GEN_BORDER);
 	}
 }
