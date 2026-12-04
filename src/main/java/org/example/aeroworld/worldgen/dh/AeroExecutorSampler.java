@@ -59,6 +59,28 @@ final class AeroExecutorSampler {
         boolean canRun = ex[0] == null || ex[0].canRun();
         AeroPoolStats.sample(canRun, running, queue, completed, avgMs);
         sampleReasons(!canRun, queue[4]);
+        sampleServerHealth();
+    }
+
+    /** Тики встроенного сервера, GC и загрузка CPU: показывают, что именно делает сервер «нездоровым» (причина паузы server-unhealthy). */
+    private static void sampleServerHealth() {
+        try {
+            var server = net.minecraft.client.Minecraft.getInstance().getSingleplayerServer();
+            if (server == null) return;
+            long gcMs = 0, gcCnt = 0;
+            for (var gc : java.lang.management.ManagementFactory.getGarbageCollectorMXBeans()) {
+                gcMs += Math.max(0, gc.getCollectionTime());
+                gcCnt += Math.max(0, gc.getCollectionCount());
+            }
+            double proc = -1, sys = -1;
+            if (java.lang.management.ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean os) {
+                proc = os.getProcessCpuLoad();
+                sys = os.getCpuLoad();
+            }
+            AeroPoolStats.sampleServer(server.getTickTimesNanos(), gcMs, gcCnt, proc, sys);
+        } catch (Throwable ignored) {
+            // выделенный сервер без клиентского класса или другая версия MC: срез просто не пишется
+        }
     }
 
     /** Условия паузы генерации из {@code ThreadPoolUtil.worldGenThreadsCanRun} (DH 3.3.2), посчитанные заново только для диагностики. */

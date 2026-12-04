@@ -44,6 +44,17 @@ public final class AeroPoolStatsSelfCheck {
         AeroPoolStats.sampleReasons(false, false, false, true,  3.0,  1200);
         AeroPoolStats.sampleReasons(true,  false, true,  true,  4.0,  1100);
         AeroPoolStats.sampleReasons(true,  false, false, false, 2.0,  7);
+        // здоровье сервера: 100 тиков по 10 мс + два по 60 мс (кольцо из 100: 98 по 10, два по 60): p99 = 60 -> нездоров по p99, среднее 11 мс
+        long[] ring = new long[100];
+        java.util.Arrays.fill(ring, 10_000_000L);
+        ring[3] = ring[40] = 60_000_000L;
+        double[] ts = AeroPoolStats.tickStats(ring);
+        assert Math.abs(ts[0] - 11.0) < 1e-9 && Math.abs(ts[1] - 60.0) < 1e-9 && Math.abs(ts[2] - 60.0) < 1e-9 : java.util.Arrays.toString(ts);
+        ring[40] = 10_000_000L; // один длинный тик из 100: p99 = второй по длине = 10 мс, здоров
+        assert Math.abs(AeroPoolStats.tickStats(ring)[1] - 10.0) < 1e-9;
+        AeroPoolStats.sampleServer(ring, 1000, 10, 0.5, 0.7);
+        ring[40] = 60_000_000L;
+        AeroPoolStats.sampleServer(ring, 1300, 12, 0.7, 0.9);
         AeroPoolStats p = new AeroPoolStats(true);
         p.record(3, 1_000_000L, 2_000_000L, 1_500_000L);
         String sm = p.drain(2.0, 14); // за 2 с: wg +8, prop +20, render +1000, io +5, lod +2
@@ -52,6 +63,7 @@ public final class AeroPoolStatsSelfCheck {
         assert sm.contains("completed/s wg=4.0 prop=10.0 render=500.0 io=2.5 lod=1.0") : sm;
         assert sm.contains("avg task ms wg=100.0 prop=20.0 render=5.0 io=8.0 lod=1.0") : sm; // render: (4+4+6+6)/4
         assert sm.contains("camera=25% lod-queue>1000=25% server-unhealthy=50% unexplained=25% | camera speed max=56 b/s lod queue max=1200") : sm;
+        assert sm.contains("server ticks (share of samples): avg>=25ms=0% p99>=50ms=50% | avg max=11.0 ms p99 max=60.0 ms worst=60 ms | gc=300 ms in 2 runs | cpu process=60% system=80%") : sm;
         p.record(3, 1_000_000L, 2_000_000L, 1_500_000L);
         assert !p.drain(1.0, 14).contains("samples="); // срезы обнулены
 

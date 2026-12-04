@@ -91,6 +91,57 @@ final class AeroPoolStats {
         R_LODQ_MAX.accumulateAndGet(lodQueue, Math::max);
     }
 
+    /** Здоровье серверного потока по срезам (одно значение на срез): тики из {@code MinecraftServer.getTickTimesNanos}, GC и загрузка CPU. */
+    private static long SRV_N, SRV_BY_AVG, SRV_BY_P99, GC_LATEST = -1, GC_BASE = -1, GC_CNT_LATEST, GC_CNT_BASE;
+    private static double SRV_AVG_MAX, SRV_P99_MAX, SRV_WORST, SRV_PROC_SUM, SRV_SYS_SUM;
+
+    /** Те же пороги, что у {@code isServerThreadHealthy} DH 3.3.3: среднее >= 25 мс или p99 (при 100 тиках это второй по длине) >= 50 мс. */
+    static final double UNHEALTHY_AVG_MS = 25.0, UNHEALTHY_P99_MS = 50.0;
+
+    /** {@code {среднее, p99, максимум}} в мс по кольцу длительностей тиков (нс); формулы как в DH. */
+    static double[] tickStats(long[] nanos) {
+        long[] a = nanos.clone();
+        java.util.Arrays.sort(a);
+        int p99 = Math.max(0, (int) Math.ceil(0.99 * a.length) - 1);
+        return new double[]{java.util.Arrays.stream(a).average().orElse(0) * 1e-6, a[p99] * 1e-6, a[a.length - 1] * 1e-6};
+    }
+
+    /** Срез здоровья сервера раз в секунду: кольцо тиков, накопительные GC (мс и число сборок), загрузка CPU процесса и системы (0..1, отрицательное = неизвестно). */
+    static void sampleServer(long[] tickNanos, long gcMsTotal, long gcCountTotal, double procCpu, double sysCpu) {
+        if (tickNanos == null || tickNanos.length == 0) return;
+        double[] t = tickStats(tickNanos);
+        synchronized (COMPLETED_LOCK) {
+            SRV_N++;
+            if (t[0] >= UNHEALTHY_AVG_MS) SRV_BY_AVG++;
+            if (t[1] >= UNHEALTHY_P99_MS) SRV_BY_P99++;
+            SRV_AVG_MAX = Math.max(SRV_AVG_MAX, t[0]);
+            SRV_P99_MAX = Math.max(SRV_P99_MAX, t[1]);
+            SRV_WORST = Math.max(SRV_WORST, t[2]);
+            SRV_PROC_SUM += Math.max(0, procCpu);
+            SRV_SYS_SUM += Math.max(0, sysCpu);
+            GC_LATEST = gcMsTotal;
+            GC_CNT_LATEST = gcCountTotal;
+            if (GC_BASE < 0) { GC_BASE = gcMsTotal; GC_CNT_BASE = gcCountTotal; }
+        }
+    }
+
+    /** Итог серверных срезов окна ({@code ""}, если срезов не было) и обнуление. */
+    private static String drainServer() {
+        synchronized (COMPLETED_LOCK) {
+            long n = SRV_N;
+            if (n == 0) return "";
+            String s = String.format(Locale.ROOT,
+                    " | server ticks (share of samples): avg>=25ms=%.0f%% p99>=50ms=%.0f%% | avg max=%.1f ms p99 max=%.1f ms worst=%.0f ms | gc=%d ms in %d runs | cpu process=%.0f%% system=%.0f%%",
+                    100.0 * SRV_BY_AVG / n, 100.0 * SRV_BY_P99 / n, SRV_AVG_MAX, SRV_P99_MAX, SRV_WORST,
+                    GC_LATEST - GC_BASE, GC_CNT_LATEST - GC_CNT_BASE, 100.0 * SRV_PROC_SUM / n, 100.0 * SRV_SYS_SUM / n);
+            SRV_N = SRV_BY_AVG = SRV_BY_P99 = 0;
+            SRV_AVG_MAX = SRV_P99_MAX = SRV_WORST = SRV_PROC_SUM = SRV_SYS_SUM = 0;
+            GC_BASE = GC_LATEST;
+            GC_CNT_BASE = GC_CNT_LATEST;
+            return s;
+        }
+    }
+
     static void sample(boolean worldGenCanRun, int[] running, int[] queue, long[] completed, double[] avgTaskMs) {
         SAMPLES.incrementAndGet();
         if (!worldGenCanRun) WG_PAUSED.incrementAndGet();
@@ -175,6 +226,7 @@ final class AeroPoolStats {
         for (int i = 0; i < POOLS.length; i++) sb.append(String.format(Locale.ROOT, " %s=%.1f", POOLS[i], micros[i] / 1000.0 / n));
         sb.append(String.format(Locale.ROOT, " | wg pause reasons (share of samples): camera=%.0f%% lod-queue>1000=%.0f%% server-unhealthy=%.0f%% unexplained=%.0f%% | camera speed max=%.0f b/s lod queue max=%d",
                 100.0 * rCam / n, 100.0 * rLodq / n, 100.0 * rUnh / n, 100.0 * rUnx / n, rSpeed / 10.0, rLodqMax));
+        sb.append(drainServer());
         return sb.toString();
     }
 

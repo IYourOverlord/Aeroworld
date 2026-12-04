@@ -388,7 +388,7 @@ Dimension: min_y -64, height 2096, `getGenDepth` 2164, `getSeaLevel` 0 (dimensio
    - api: isConfirmedComplete; markComplete; invalidate; clear; logSummary
    - uses: AeroWorldConfig
    - usedBy: CompleteSectionCacheMixin, SqliteTuningMixin
-- **AeroExecutorSampler** [dh-diag] class, 82L - Package-private. Daemon thread started once (by AeroThroughputLimits when dhPoolStats is on) that samples the DH world-generation, update-propagator, render-loading, file-handler and chunk-to-LOD-builder executors every second into AeroPoolStats.
+- **AeroExecutorSampler** [dh-diag] class, 104L - Package-private. Daemon thread started once (by AeroThroughputLimits when dhPoolStats is on) that samples the DH world-generation, update-propagator, render-loading, file-handler and chunk-to-LOD-builder executors every second into AeroPoolStats, together with the integrated server tick times, JVM garbage collection time and CPU load.
    - api: startOnce()
    - uses: AeroPoolStats
    - usedBy: AeroThroughputLimits
@@ -419,7 +419,7 @@ Dimension: min_y -64, height 2096, `getGenDepth` 2164, `getSeaLevel` 0 (dimensio
 - **AeroPlayerAnchors** [dh-core] class, 53L - Every 20 game ticks of each ServerLevel, snapshots packed player block XZ per dimension for DH worker threads (reading ServerLevel.players() off-thread is unsafe). nearestChebyshev and isWithin (square box) are used by AeroSeedWorldGenerator to decide which leaves get real chunks.
    - api: onLevelTick; nearestChebyshev(dim,x,z); isWithin(dim,x,z,radius)
    - usedBy: AeroSeedWorldGenerator, AeroWorld
-- **AeroPoolStats** [dh-diag] class, 184L - Package-private, one instance per AeroThroughputLimits. Measures DH pool task wait/body/after-body times per detail level and receives the AeroExecutorSampler pool samples (a window without analytic tasks still reports the pool occupancy, so real-leaf phases are visible); on with -Daeroworld.dhPoolStats=true.
+- **AeroPoolStats** [dh-diag] class, 236L - Package-private, one instance per AeroThroughputLimits. Measures DH pool task wait/body/after-body times per detail level and receives the AeroExecutorSampler pool samples (a window without analytic tasks still reports the pool occupancy, so real-leaf phases are visible) and server health samples (tick average and p99 against the DH unhealthy thresholds, GC time, CPU); on with -Daeroworld.dhPoolStats=true.
    - api: wrap(Executor,detail,submitNs,body); sample(...); record; drain
    - usedBy: AeroExecutorSampler, AeroThroughputLimits
 - **AeroPoolStatsSelfCheck** [selfcheck] class, 66L - Standalone `main` self-check (javac + java -ea) for AeroPoolStats. Not part of the mod runtime.

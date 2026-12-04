@@ -82,6 +82,8 @@ public class AeroSeedWorldGenerator implements IDhApiWorldGenerator {
         LOGGER.info("[AeroWorld DH] Real-chunk region border = {} (-Daeroworld.dhBorder, default 0), real radius = {} chunks",
                 AeroThroughputLimits.WORLD_GEN_BORDER, AeroWorldConfig.DH_REAL_CHUNK_RADIUS.get());
         LOGGER.info("[AeroWorld DH] Level seed for {} = {}", dimension, serverLevel.getSeed());
+        LOGGER.info("[AeroWorld DH] JVM flags: syncBiomes={} dhPoolStats={} dhLeanRing={}", Boolean.getBoolean("aeroworld.syncBiomes"),
+                Boolean.getBoolean("aeroworld.dhPoolStats"), Boolean.getBoolean("aeroworld.dhLeanRing"));
         LOGGER.info("[AeroWorld DH] Real-chunk mode for {}: {} (-Daeroworld.dhTwoPhase, default false)",
                 dimension, AeroThroughputLimits.TWO_PHASE ? "two-phase (analytic SURFACE, then DH regeneration)" : "single-phase (real chunks on first request)");
         this.columnWriter = new AeroColumnWriter(levelWrapper);
