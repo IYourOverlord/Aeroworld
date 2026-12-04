@@ -22,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * штатный код. Секции с уровнем детализации ниже {@code dhReloadExemptBelowDetail} идут в очередь сразу, как раньше.
  * Включён по умолчанию (этап 5б принят); плагин отключает миксин при {@code -Daeroworld.dhReloadQuietMs=0}.
  * {@code require = 0}: каждая инъекция при первом срабатывании пишет свою строку {@code ReloadCoalesce hook ... active}.
- * Поле {@code sectionsToReload} (private final, DH 3.3.2) читается через {@code @Shadow}; при другой версии миксин не
+ * Поле {@code sectionsToReload} (private final, DH 3.3.2, в 3.4.0 без изменений) читается через {@code @Shadow}; при другой версии миксин не
  * применится и склейки не будет.
  */
 @Mixin(targets = "com.seibel.distanthorizons.core.render.QuadTree.LodQuadTree", remap = false)
@@ -47,6 +47,15 @@ public class ReloadCoalesceMixin {
         this.aeroworld$route(pos, now);
         for (EDhDirection direction : EDhDirection.CARDINAL_COMPASS) {
             this.aeroworld$route(DhSectionPos.getAdjacentPos(pos, direction), now);
+        }
+        // DH 3.4.0: диагональные секции нужны для углов жидкости только на уровне блока; повторяем их, раз вызов отменён
+        if (DhSectionPos.getDetailLevel(pos) == DhSectionPos.SECTION_BLOCK_DETAIL_LEVEL) {
+            long north = DhSectionPos.getAdjacentPos(pos, EDhDirection.NORTH);
+            long south = DhSectionPos.getAdjacentPos(pos, EDhDirection.SOUTH);
+            this.aeroworld$route(DhSectionPos.getAdjacentPos(north, EDhDirection.WEST), now);
+            this.aeroworld$route(DhSectionPos.getAdjacentPos(north, EDhDirection.EAST), now);
+            this.aeroworld$route(DhSectionPos.getAdjacentPos(south, EDhDirection.WEST), now);
+            this.aeroworld$route(DhSectionPos.getAdjacentPos(south, EDhDirection.EAST), now);
         }
         ci.cancel();
     }

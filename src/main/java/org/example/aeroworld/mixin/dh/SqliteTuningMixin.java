@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.io.File;
 import java.sql.Connection;
@@ -30,33 +31,41 @@ public abstract class SqliteTuningMixin {
     @Unique
     private static final Logger AERO_LOGGER = LoggerFactory.getLogger("AeroWorld-SqliteTuning");
 
+    // cache_size считается на КАЖДОЕ соединение (DH держит по соединению на поток), поэтому 32 МиБ, а не 256: иначе память умножается на число потоков
     @Unique
-    private static final String CACHE_SIZE_KIB = "-262144";
+    private static final String CACHE_SIZE_KIB = "-32768";
 
     @Unique
     private static final String MMAP_BYTES = "268435456";
 
-    @Inject(method = "<init>(Ljava/lang/String;Ljava/io/File;Ljava/lang/Class;)V", at = @At("TAIL"))
-    private void aeroworld$tuneSqlite(String databaseType, File databaseFile, Class<?> dtoClass, CallbackInfo ci) {
-        try {
-            Connection conn = ((AbstractDhRepo<?, ?>) (Object) this).getConnection();
-            if (conn == null) return;
+    @Unique
+    private final java.util.Set<Connection> aeroworld$tuned = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-            try (Statement stmt = conn.createStatement()) {
-                String oldSync = aeroworld$readSynchronous(stmt);
+    @Unique
+    private final java.util.concurrent.atomic.AtomicBoolean aeroworld$logged = new java.util.concurrent.atomic.AtomicBoolean();
 
-                stmt.execute("PRAGMA cache_size = " + CACHE_SIZE_KIB);
-                stmt.execute("PRAGMA mmap_size = " + MMAP_BYTES);
-                stmt.execute("PRAGMA temp_store = MEMORY");
+    // DH 3.4.0: getConnection() создаёт соединение на поток (computeIfAbsent) и сам ставит только synchronous из конфига;
+    // cache_size/mmap_size/temp_store/synchronous действуют на соединение, поэтому применяем их к каждому новому соединению.
+    @Inject(method = "getConnection", at = @At("RETURN"), require = 0)
+    private void aeroworld$tuneSqlite(CallbackInfoReturnable<Connection> cir) {
+        Connection conn = cir.getReturnValue();
+        if (conn == null || !this.aeroworld$tuned.add(conn)) return;
+        try (Statement stmt = conn.createStatement()) {
+            String oldSync = aeroworld$readSynchronous(stmt);
 
-                String syncTarget = "FULL".equals(AeroThroughputLimits.SQLITE_SYNC) ? "FULL" : "NORMAL";
-                stmt.execute("PRAGMA synchronous = " + syncTarget);
+            stmt.execute("PRAGMA cache_size = " + CACHE_SIZE_KIB);
+            stmt.execute("PRAGMA mmap_size = " + MMAP_BYTES);
+            stmt.execute("PRAGMA temp_store = MEMORY");
 
+            String syncTarget = "FULL".equals(AeroThroughputLimits.SQLITE_SYNC) ? "FULL" : "NORMAL";
+            stmt.execute("PRAGMA synchronous = " + syncTarget);
+
+            if (this.aeroworld$logged.compareAndSet(false, true)) {
+                File databaseFile = ((AbstractDhRepo<?, ?>) (Object) this).databaseFile;
                 String parentName = databaseFile.getParentFile() != null
                         ? databaseFile.getParentFile().getName()
                         : databaseFile.getName();
-
-                AERO_LOGGER.info("[AeroWorld] [{}] SQLite synchronous {} -> {} (0=OFF 1=NORMAL 2=FULL), page cache 256MB",
+                AERO_LOGGER.info("[AeroWorld] [{}] SQLite per-connection tuning, first connection: synchronous {} -> {} (0=OFF 1=NORMAL 2=FULL), page cache 32MB/connection",
                         parentName, oldSync, aeroworld$readSynchronous(stmt));
             }
         } catch (Throwable ignored) {

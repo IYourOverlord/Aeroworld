@@ -14,7 +14,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * Лёгкие чанки-заглушки кольца батча DH ({@link AeroLeanRing}) и пробы стадий DH для {@link AeroGenStageStats}.
  * Применяется плагином только при {@code -Daeroworld.dhLeanRing=true} или {@code -Daeroworld.dhPoolStats=true}.
  * <p>
- * В игре DH 3.3.3 (neoforge) работает класс {@code DhChunkGenerator}: на него уже стоит
+ * ВАЖНО (DH 3.4.0 проверено по джару): в NeoForge-сборке работают классы с суффиксом {@code _neoforge}
+ * (DependencySetup_neoforge -> WrapperFactory_neoforge -> DhChunkGenerator_neoforge); классы без суффикса относятся к Fabric
+ * и на NeoForge не используются. Исходники DH без суффикса для имён целей не годятся.
+ * Ниже старое описание: в игре работает класс {@code DhChunkGenerator_neoforge}: на него уже стоит
  * BatchGenerationEnvironmentNeoforgeMixin, а базовый {@code DhChunkGenerator} из исходников не загружается (первая версия
  * этого миксина целилась в него и не применилась). Поэтому цели заданы строками с суффиксом, неизвестное имя
  * {@code ChunkFileReader} продублировано базовым: отсутствующая цель даёт только предупреждение Mixin. Все инжекты
@@ -27,7 +30,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * подменяется высота при создании чанка кольца.
  */
 @Mixin(targets = {
-        "com.seibel.distanthorizons.common.wrappers.worldGeneration.DhChunkGenerator",
+        "com.seibel.distanthorizons.common.wrappers.worldGeneration.DhChunkGenerator_neoforge",
+        "com.seibel.distanthorizons.common.wrappers.worldGeneration.chunkFileHandling.ChunkFileReader_neoforge",
         "com.seibel.distanthorizons.common.wrappers.worldGeneration.chunkFileHandling.ChunkFileReader",
         "com.seibel.distanthorizons.core.dataObjects.transformers.LodDataBuilder"
 }, remap = false)
@@ -35,7 +39,7 @@ public class LeanRingMixin {
 
     private static final String CREATE_WRAPPER = "CreateProtoChunkWrapper";
     private static final String GENERATE_DIRECT =
-            "Lcom/seibel/distanthorizons/common/wrappers/worldGeneration/DhChunkGenerator;generateDirect";
+            "Lcom/seibel/distanthorizons/common/wrappers/worldGeneration/DhChunkGenerator_neoforge;generateDirect";
     private static final String BAKE_LIGHT = "Lcom/seibel/distanthorizons/core/generation/DhLightingEngine;bakeChunkBlockLighting";
     private static final String HEIGHT_MAPS = "createDhHeightMaps";
 

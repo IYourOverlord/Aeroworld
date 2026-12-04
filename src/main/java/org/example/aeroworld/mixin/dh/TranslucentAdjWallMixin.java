@@ -1,7 +1,9 @@
 package org.example.aeroworld.mixin.dh;
 
+import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.AdjacentColumnSets;
 import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodQuadBuilder;
 import com.seibel.distanthorizons.core.dataObjects.render.columnViews.ColumnRenderView;
+import com.seibel.distanthorizons.core.dataObjects.render.textures.BlockRenderSet;
 import com.seibel.distanthorizons.core.enums.EDhDirection;
 import com.seibel.distanthorizons.core.util.RenderDataPointUtil;
 import com.seibel.distanthorizons.core.util.objects.pooling.PhantomArrayList.PhantomArrayListCheckout;
@@ -28,12 +30,15 @@ public class TranslucentAdjWallMixin {
             + "Lcom/seibel/distanthorizons/core/util/objects/pooling/PhantomArrayList/PhantomArrayListCheckout;"
             + "Lcom/seibel/distanthorizons/core/wrapperInterfaces/world/IClientLevelWrapper;"
             + "Lcom/seibel/distanthorizons/core/dataObjects/render/columnViews/ColumnRenderView;"
-            + "[SZILcom/seibel/distanthorizons/core/enums/EDhDirection;SSSSSIBB)V",
-            at = @At("HEAD"), cancellable = true)
+            + "[SLcom/seibel/distanthorizons/core/dataObjects/render/bufferBuilding/AdjacentColumnSets;"
+            + "ZILcom/seibel/distanthorizons/core/enums/EDhDirection;SSSSSIIBBS"
+            + "Lcom/seibel/distanthorizons/core/dataObjects/render/textures/BlockRenderSet;)V",
+            at = @At("HEAD"), cancellable = true, require = 0)
     private static void aeroworld$skipTranslucentWallToEmptyNeighbour(
             LodQuadBuilder builder, PhantomArrayListCheckout checkout, IClientLevelWrapper levelWrapper,
-            ColumnRenderView adjView, short[] textureIds, boolean flag, int index, EDhDirection direction,
-            short x, short y, short z, short width, short height, int color, byte skyLight, byte blockLight,
+            ColumnRenderView adjView, short[] textureIds, AdjacentColumnSets adjSets, boolean sameDetail, int caveCullingMaxY,
+            EDhDirection direction, short x, short y, short z, short width, short height,
+            int color, int dataPointColor, byte irisMaterialId, byte blockLight, short topDrops, BlockRenderSet waterloggedSet,
             CallbackInfo ci) {
         if (adjView != null && ColorUtil.getAlpha(color) < 255
                 && (adjView.size == 0 || RenderDataPointUtil.hasZeroHeight(adjView.get(0))

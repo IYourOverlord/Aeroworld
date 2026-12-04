@@ -1,5 +1,6 @@
 package org.example.aeroworld.mixin.dh;
 
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.AbstractDhApiRenderDefinition;
 import com.seibel.distanthorizons.core.dataObjects.render.ColumnRenderSource;
 import com.seibel.distanthorizons.core.enums.EDhDirection;
 import com.seibel.distanthorizons.core.pos.DhSectionPos;
@@ -32,10 +33,12 @@ public class LodRenderSectionAdjDiagMixin {
     private static final int AERO_MAX_LOGS_PER_LEVEL = 6;
     private static final long AERO_SUMMARY_EVERY = 10000;
 
-    @Inject(method = "getRenderSourceForPos(JLcom/seibel/distanthorizons/core/enums/EDhDirection;)"
+    @Inject(method = "getRenderSourceForPos(JLcom/seibel/distanthorizons/core/enums/EDhDirection;"
+            + "Lcom/seibel/distanthorizons/api/interfaces/render/renderDef/AbstractDhApiRenderDefinition;)"
             + "Lcom/seibel/distanthorizons/core/dataObjects/render/ColumnRenderSource;",
-            at = @At("RETURN"))
+            at = @At("RETURN"), require = 0)
     private void aeroworld$diagAdjacent(long pos, EDhDirection direction,
+                                        AbstractDhApiRenderDefinition renderDefinition,
                                         CallbackInfoReturnable<ColumnRenderSource> cir) {
         if (direction == null) {
             return;
