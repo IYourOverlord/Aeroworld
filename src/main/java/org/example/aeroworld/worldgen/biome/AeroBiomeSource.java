@@ -326,6 +326,11 @@ public class AeroBiomeSource extends BiomeSource {
 
     private static final int LAYER1_MAX_NOISE_Y = Layer1TerrainGenerator.MAX_Y / 4;
 
+    /** Кварт-высота выше слоя 1: биом там зависит только от (x, z), см. {@link #getNoiseBiome}. */
+    public static boolean isIslandOnlyQuartY(int quartY) {
+        return quartY > LAYER1_MAX_NOISE_Y;
+    }
+
     @Override
     public Holder<Biome> getNoiseBiome(int x, int y, int z, Climate.Sampler sampler) {
         int slot = (x * 31 + z) & BiomeColumnCache.MASK;
@@ -379,7 +384,7 @@ public class AeroBiomeSource extends BiomeSource {
             cache.valid[slot] = true;
         }
 
-        if (y > LAYER1_MAX_NOISE_Y) {
+        if (isIslandOnlyQuartY(y)) {
             return islandBiome;
         }
 

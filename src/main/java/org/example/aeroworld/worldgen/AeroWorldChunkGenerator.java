@@ -5,6 +5,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.QuartPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceLocation;
@@ -17,6 +18,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.StructureManager;
@@ -270,6 +273,43 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
     /** -Daeroworld.syncBiomes=true: createBiomes без шумового чанка и фонового пула MC (по умолчанию выключено, см. createBiomes). */
     private static final boolean SYNC_BIOMES = Boolean.getBoolean("aeroworld.syncBiomes");
 
+    /** -Daeroworld.verifyBiomes=true: после fillBiomesFast сверить секции выше слоя 1 с getNoiseBiome (дорого, только для проверки). */
+    private static final boolean VERIFY_BIOMES = Boolean.getBoolean("aeroworld.verifyBiomes");
+
+    /**
+     * Как {@code ChunkAccess.fillBiomesFromNoise}, но выше слоя 1 биом не зависит от Y ({@link AeroBiomeSource#isIslandOnlyQuartY}),
+     * поэтому первая такая секция заполняется обычным путём, а остальные получают копию её контейнера биомов (вместо 64 записей и
+     * вызовов резолвера на секцию; в мире высотой 2096 это ~108 из 131 секций). Секции слоя 1 идут обычным путём.
+     */
+    private static void fillBiomesFast(ChunkAccess chunk, BiomeResolver resolver, Climate.Sampler sampler) {
+        int qx = QuartPos.fromBlock(chunk.getPos().getMinBlockX());
+        int qz = QuartPos.fromBlock(chunk.getPos().getMinBlockZ());
+        LevelChunkSection[] sections = chunk.getSections();
+        PalettedContainer<Holder<Biome>> template = null;
+        for (int i = 0; i < sections.length; i++) {
+            int qy = QuartPos.fromSection(chunk.getMinSection() + i);
+            LevelChunkSection section = sections[i];
+            boolean islandOnly = AeroBiomeSource.isIslandOnlyQuartY(qy);
+            if (islandOnly && template != null) {
+                sections[i] = new LevelChunkSection(section.getStates(), template.copy());
+                continue;
+            }
+            section.fillBiomesFromNoise(resolver, sampler, qx, qy, qz);
+            if (islandOnly && section.getBiomes() instanceof PalettedContainer<Holder<Biome>> pc) template = pc;
+        }
+        if (VERIFY_BIOMES) {
+            int bad = 0;
+            for (int i = 0; i < sections.length; i++) {
+                int qy = QuartPos.fromSection(chunk.getMinSection() + i);
+                if (!AeroBiomeSource.isIslandOnlyQuartY(qy)) continue;
+                for (int x = 0; x < 4; x++) for (int y = 0; y < 4; y++) for (int z = 0; z < 4; z++) {
+                    if (!sections[i].getBiomes().get(x, y, z).equals(resolver.getNoiseBiome(qx + x, qy + y, qz + z, sampler))) bad++;
+                }
+            }
+            if (bad > 0) AeroWorld.LOGGER.error("[AeroWorld] fastBiomes MISMATCH chunk {}: {} cells differ", chunk.getPos(), bad);
+        }
+    }
+
     /**
      * Флаг для {@code NetherFortressStructureMixin}: генерация piece'ов
      * структуры (в т.ч. {@code moveInsideHeights}) идёт глубоко внутри
@@ -375,8 +415,9 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
         if (SYNC_BIOMES) {
             // Ванильная createBiomes строит шумовой чанк (его биомный фильтр Aero не использует) и уходит в фоновый пул MC, а поток DH
             // ждёт join. Здесь биомы заполняются на текущем потоке тем же источником (fieldBiomeSource) и климатическим сэмплером
-            // randomState; BelowZeroRetrogen не нужен: чанков старых миров в Aero нет.
-            chunk.fillBiomesFromNoise(blender.getBiomeResolver(fieldBiomeSource()), randomState.sampler());
+            // randomState; BelowZeroRetrogen не нужен: чанков старых миров в Aero нет. Секции выше слоя 1 получают копии одного
+            // контейнера (см. fillBiomesFast), а не 64 записи каждая.
+            fillBiomesFast(chunk, blender.getBiomeResolver(fieldBiomeSource()), randomState.sampler());
             AeroGenStageStats.end(AeroGenStageStats.BIOMES, t0);
             return CompletableFuture.completedFuture(chunk);
         }
