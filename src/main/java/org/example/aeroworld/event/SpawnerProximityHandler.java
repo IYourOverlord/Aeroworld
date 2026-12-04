@@ -32,6 +32,8 @@ public final class SpawnerProximityHandler {
     @SubscribeEvent
     public void onLevelTick(LevelTickEvent.Post event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
+        // Заморозка тиков: gameTime стоит, "% TICK_INTERVAL == 0" мог бы срабатывать каждый тик.
+        if (!level.tickRateManager().runsNormally()) return;
         if (!level.dimension().location().getNamespace().equals(AeroWorld.MOD_ID)) return;
         if (level.getGameTime() % TICK_INTERVAL != 0) return;
 

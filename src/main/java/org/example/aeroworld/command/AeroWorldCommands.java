@@ -99,6 +99,9 @@ public final class AeroWorldCommands {
                                 .executes(ctx -> runDhOpt(ctx, true)))
                         .then(Commands.literal("disable")
                                 .executes(ctx -> runDhOpt(ctx, false))))
+                .then(Commands.literal("genopt")
+                        .then(Commands.literal("on").executes(ctx -> runGenOpt(ctx, true)))
+                        .then(Commands.literal("off").executes(ctx -> runGenOpt(ctx, false))))
                 .then(Commands.literal("biomeAt")
                         .executes(AeroWorldCommands::runBiomeAtPlayer)
                         .then(Commands.argument("x", com.mojang.brigadier.arguments.IntegerArgumentType.integer())
@@ -124,6 +127,24 @@ public final class AeroWorldCommands {
         source.sendSuccess(() -> Component.literal(
                 "[AeroWorld] DH SeedGen coarse-упрощение (AeroFastDistantTerrain): " +
                         (enable ? "включено" : "отключено") + "."), true);
+        return 1;
+    }
+
+    /**
+     * {@code /aeroworld genopt on|off} — режим «всё процессорное время на загрузку чанков»:
+     * замораживает тики сервера (как {@code /tick freeze}: сущности, блоки, random tick, спавн,
+     * время). Игроки двигаются и грузят чанки как обычно, генерация чанков и DH не затрагиваются.
+     * Волны берегов и триггер спавнеров AeroWorld в заморозке сами молчат (см. runsNormally()).
+     * Состояние не хранится у нас: это штатный флаг {@code ServerTickRateManager}, он же
+     * сбрасывается при перезапуске сервера, так что мир не останется замороженным навсегда.
+     */
+    private static int runGenOpt(CommandContext<CommandSourceStack> ctx, boolean on) {
+        CommandSourceStack source = ctx.getSource();
+        source.getServer().tickRateManager().setFrozen(on);
+        source.sendSuccess(() -> Component.literal(
+                "[AeroWorld] genopt: " + (on
+                        ? "тики заморожены, ресурсы направлены на загрузку чанков."
+                        : "тики разморожены, мир работает как обычно.")), true);
         return 1;
     }
 

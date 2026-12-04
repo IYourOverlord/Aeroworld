@@ -131,7 +131,7 @@ Dimension: min_y -64, height 2096, `getGenDepth` 2164, `getSeaLevel` 0 (dimensio
    - api: onScreenInit(ScreenEvent.Init.Post)
 
 ### command  - /aeroworld commands
-- **AeroWorldCommands** [command] class, 836L - Brigadier command tree `/aeroworld`: forcePlacePending, findIsland2 <islandType> <tier>, findIsland3 meteorite|planet, findIsland4, validateSeedGen <count>, DHopt enable|disable, biomeAt <x> <z> (LOD formula and top blocks per detail level, real biome and blocks, field and configured source results with a MISMATCH mark). Dev/ops tooling only.
+- **AeroWorldCommands** [command] class, 836L - Brigadier command tree `/aeroworld`: forcePlacePending, findIsland2 <islandType> <tier>, findIsland3 meteorite|planet, findIsland4, validateSeedGen <count>, DHopt enable|disable, genopt on|off (freezes server ticks via ServerTickRateManager so the CPU goes to chunk loading), biomeAt <x> <z> (LOD formula and top blocks per detail level, real biome and blocks, field and configured source results with a MISMATCH mark). Dev/ops tooling only.
    - api: register(RegisterCommandsEvent)
    - uses: AeroBiomeSource, AeroColumnModel, AeroFastDistantTerrain, AeroSeedGenValidation, AeroSeedWorldGenerator, AeroWorldChunkGenerator, BiomeOverlay, BodyType, ChunkKey, HighIslandGenerator, IslandData, IslandPlacer, Layer2VaultTrialPlacer, LowerIslandGenerator, ProximityTriggerHandler, UpperIslandGenerator, VaultTrialSpawnTier
    - usedBy: AeroWorld
@@ -144,10 +144,10 @@ Dimension: min_y -64, height 2096, `getGenDepth` 2164, `getSeaLevel` 0 (dimensio
    - api: onLevelTick(LevelTickEvent.Post); forcePlaceAll(ServerLevel) used by the command
    - uses: AeroWorld, PendingStructureData, StructurePlacementHelper, StructureSizeCache
    - usedBy: AeroWorld, AeroWorldCommands
-- **ShorelineWaveHandler** [event] class, 1153L - Level-tick wave simulation on shorelines (tick step 10): BFS rings of water levels 0..7 advance toward land, hold 40 ticks, then retract; applies sponge cleanup; Y filter -10..90. Self-contained, no worldgen dependency.
+- **ShorelineWaveHandler** [event] class, 1153L - Level-tick wave simulation on shorelines (tick step 10): BFS rings of water levels 0..7 advance toward land, hold 40 ticks, then retract; applies sponge cleanup; Y filter -10..90. Self-contained, no worldgen dependency. Does nothing while ticks are frozen (runsNormally() false).
    - api: onLevelTick(LevelTickEvent.Post); records WaveBlock, Wave
    - usedBy: AeroWorld
-- **SpawnerProximityHandler** [event] class, 139L - Level-tick handler (every 20 ticks, AeroWorld dimension only): scans chunks (radius 2) around players whose Y is in 250..450 for `physical_structures:structure_spawner` blocks within 10 blocks of the player and triggers them through reflection.
+- **SpawnerProximityHandler** [event] class, 139L - Level-tick handler (every 20 ticks, AeroWorld dimension only): scans chunks (radius 2) around players whose Y is in 250..450 for `physical_structures:structure_spawner` blocks within 10 blocks of the player and triggers them through reflection. Does nothing while ticks are frozen (runsNormally() false).
    - api: onLevelTick(LevelTickEvent.Post)
    - usedBy: AeroWorld
 

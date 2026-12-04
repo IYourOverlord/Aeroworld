@@ -225,6 +225,12 @@ public final class ShorelineWaveHandler {
             return;
         }
 
+        // Тики заморожены (/tick freeze, /aeroworld genopt on): gameTime стоит, и без этой
+        // проверки processWaves и spawnNear шли бы на каждом тике.
+        if (!level.tickRateManager().runsNormally()) {
+            return;
+        }
+
         // Работаем только в AeroWorld.
         if (!level.dimensionTypeRegistration()
                 .unwrapKey()
