@@ -1,5 +1,6 @@
 package org.example.aeroworld.command;
 
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -9,14 +10,8 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.example.aeroworld.AeroWorld;
 
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
-import java.util.ArrayDeque;
-import java.util.Arrays;
-import java.util.Deque;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.WeakHashMap;
 
@@ -24,7 +19,7 @@ import java.util.WeakHashMap;
  * Логика {@code /aeroworld genopt on [lite]|off}: все ресурсы процессора на загрузку чанков, пока игрок стоит на месте.
  * <p>
  * Всегда (on и on lite): заморозка тиков, отключение отрисовки мира на клиенте ({@link GenOptState#renderOff}),
- * выключение рендера Distant Horizons через его API, приоритеты потоков (DH выше, клиентские ниже).
+ * выполнение render-задач DH вместо отменённого кадра ({@link #runDhRenderTasks}), приоритеты потоков (DH выше, клиентские ниже).
  * Без lite дополнительно: сохранение мира выключено (как {@code /save-off}, перед этим один полный save) и
  * минимальные дальности прорисовки и симуляции.
  * <p>
@@ -39,34 +34,44 @@ public final class GenOptMode {
     private static final int DH_PRIORITY = 7;
     private static final int CLIENT_PRIORITY = 3;
 
+    /** Столько генерация DH должна молчать, чтобы очередь считалась пустой. */
+    private static final long IDLE_MS = 30_000L;
+
     private static volatile boolean active;
+    private static long enabledMs;
+    /** Таймер в мс или 0 (без таймера). */
+    private static long timeoutMs;
     private static final Map<ServerLevel, Boolean> SAVED_NO_SAVE = new IdentityHashMap<>();
     private static final Map<Thread, Integer> SAVED_PRIORITY = new WeakHashMap<>();
     /** Дальности выделенного сервера; у одиночной игры их держит клиент (сервер каждый тик берёт их из настроек клиента). */
     private static int savedView = -1;
     private static int savedSimulation = -1;
-    /** Прежнее значение «DH рисует» или null, если рендер DH не трогали. */
-    private static Boolean savedDhRender;
+    private static Method dhRunTasks;
+    private static Object dhTaskHandler;
+    private static boolean dhTasksUnavailable;
+    private static boolean dhTasksFailureLogged;
 
     private GenOptMode() {}
 
-    public static synchronized String enable(MinecraftServer server, boolean lite) {
+    /** @param minutes таймер автовыключения в минутах, 0: только по пустой очереди DH */
+    public static synchronized String enable(MinecraftServer server, boolean lite, int minutes) {
         if (active) return "уже включён (/aeroworld genopt off вернёт всё как было).";
         active = true;
+        enabledMs = System.currentTimeMillis();
+        timeoutMs = minutes * 60_000L;
         boolean dedicated = server.isDedicatedServer();
         StringBuilder sb = new StringBuilder("включён" + (lite ? " (lite)" : ""));
 
         server.tickRateManager().setFrozen(true);
         sb.append("\n- тики: заморожены");
+        sb.append("\n- автовыключение: когда генерация DH молчит ").append(IDLE_MS / 1000).append(" с")
+                .append(minutes > 0 ? " или через " + minutes + " мин" : "");
 
         if (dedicated) {
             sb.append("\n- рендер: у выделенного сервера клиента нет, не трогаем");
         } else {
             GenOptState.renderOff = true;
-            sb.append("\n- рендер мира: выключен, FPS 10 (чёрный экран с подсказкой)");
-            savedDhRender = dhRendering(false);
-            sb.append("\n- рендер DH: ").append(savedDhRender != null ? "выключен через API"
-                    : "API недоступен (рендер мира выше уже не вызывает отрисовку DH)");
+            sb.append("\n- рендер мира и DH: выключен, FPS 30 (чёрный экран с подсказкой); задачи загрузки буферов DH выполняются каждый кадр");
         }
 
         if (!lite) {
@@ -111,10 +116,6 @@ public final class GenOptMode {
         active = false;
         GenOptState.renderOff = false;
         GenOptState.minDistance = false;
-        if (savedDhRender != null) {
-            dhRendering(savedDhRender);
-            savedDhRender = null;
-        }
         for (Map.Entry<ServerLevel, Boolean> e : SAVED_NO_SAVE.entrySet()) e.getKey().noSave = e.getValue();
         SAVED_NO_SAVE.clear();
         if (savedView >= 0) {
@@ -135,12 +136,23 @@ public final class GenOptMode {
         }
     }
 
-    /** Потоки DH создаются лениво, поэтому приоритеты переприменяются раз в 5 секунд, пока режим включён. */
+    /**
+     * Раз в секунду проверяет автовыключение; потоки DH создаются лениво, поэтому приоритеты переприменяются раз в
+     * 5 секунд, пока режим включён.
+     */
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
-        if (active && event.getServer().getTickCount() % 100 == 0) {
-            synchronized (GenOptMode.class) {
-                if (active) applyPriorities();
+        if (!active || event.getServer().getTickCount() % 20 != 0) return;
+        MinecraftServer server = event.getServer();
+        synchronized (GenOptMode.class) {
+            if (!active) return;
+            String reason = GenOptState.autoOffReason(System.currentTimeMillis(), enabledMs, timeoutMs, IDLE_MS);
+            if (reason != null) {
+                String msg = "[AeroWorld] genopt: выключен сам (" + reason + "): " + disable(server);
+                AeroWorld.LOGGER.info(msg);
+                server.getPlayerList().broadcastSystemMessage(Component.literal(msg), false);
+            } else if (server.getTickCount() % 100 == 0) {
+                applyPriorities();
             }
         }
     }
@@ -187,34 +199,30 @@ public final class GenOptMode {
         AeroWorld.LOGGER.info("[AeroWorld] genopt threads (name=priority: count): {}", names);
     }
 
-    /** @return прежнее значение «DH рисует» или null, если DH нет или метод его API недоступен. */
-    private static Boolean dhRendering(boolean enabled) {
+    /**
+     * Вызывается из {@code GameRendererMixin} вместо отменённого кадра мира. DH выгружает буферы LOD в GPU задачами
+     * на render-потоке, которые сам выполняет только из своего render-хука (внутри отменённого вызова), а потоки
+     * сборки LOD ждут их через join: без этого вызова DH вспоминает о задачах лишь сторожевым таймером раз в секунду.
+     * Бюджет времени DH берёт из настройки частоты кадров клиента (половина кадра), поэтому FPS и настройка
+     * поднимаются вместе. Рефлексия: DH остаётся мягкой зависимостью.
+     */
+    public static void runDhRenderTasks() {
+        if (dhTasksUnavailable) return;
         try {
-            Object configs = Class.forName("com.seibel.distanthorizons.api.DhApi$Delayed").getField("configs").get(null);
-            Object value = call(call(configs, "graphics"), "renderingEnabled");
-            Object previous = call(value, "getValue");
-            call(value, "setValue", enabled);
-            return previous instanceof Boolean b ? b : Boolean.TRUE;
-        } catch (Throwable t) {
-            AeroWorld.LOGGER.info("[AeroWorld] genopt: DH rendering API unavailable: {}", t.toString());
-            return null;
-        }
-    }
-
-    /** Вызов метода DH API по имени через публичные интерфейсы (классы реализации DH не публичны). Без прямых ссылок на DH: мягкая зависимость. */
-    private static Object call(Object target, String name, Object... args) throws ReflectiveOperationException {
-        Deque<Class<?>> queue = new ArrayDeque<>();
-        Set<Class<?>> seen = new HashSet<>();
-        for (Class<?> c = target.getClass(); c != null; c = c.getSuperclass()) queue.add(c);
-        while (!queue.isEmpty()) {
-            Class<?> c = queue.poll();
-            if (!seen.add(c)) continue;
-            queue.addAll(Arrays.asList(c.getInterfaces()));
-            if (!Modifier.isPublic(c.getModifiers())) continue;
-            for (Method m : c.getMethods()) {
-                if (m.getName().equals(name) && m.getParameterCount() == args.length) return m.invoke(target, args);
+            if (dhRunTasks == null) {
+                Class<?> c = Class.forName("com.seibel.distanthorizons.core.render.RenderThreadTaskHandler");
+                dhTaskHandler = c.getField("INSTANCE").get(null);
+                dhRunTasks = c.getMethod("runRenderThreadTasks");
+            }
+            dhRunTasks.invoke(dhTaskHandler);
+        } catch (ReflectiveOperationException | LinkageError t) {
+            if (dhRunTasks == null) {
+                dhTasksUnavailable = true; // DH нет или он другой версии
+                AeroWorld.LOGGER.info("[AeroWorld] genopt: DH render tasks unavailable: {}", t.toString());
+            } else if (!dhTasksFailureLogged) { // ошибка самой задачи DH: не спамим, но и не отключаемся
+                dhTasksFailureLogged = true;
+                AeroWorld.LOGGER.warn("[AeroWorld] genopt: DH render tasks failed", t);
             }
         }
-        throw new NoSuchMethodException(name);
     }
 }

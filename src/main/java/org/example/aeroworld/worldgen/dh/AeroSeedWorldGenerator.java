@@ -17,6 +17,7 @@ import com.seibel.distanthorizons.core.world.AbstractDhWorld;
 import com.seibel.distanthorizons.core.wrapperInterfaces.world.ILevelWrapper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.storage.LevelResource;
+import org.example.aeroworld.command.GenOptState;
 import org.example.aeroworld.config.AeroWorldConfig;
 import org.example.aeroworld.worldgen.AeroWorldChunkGenerator;
 import org.example.aeroworld.worldgen.biome.AeroBiomeSource;
@@ -231,6 +232,25 @@ public class AeroSeedWorldGenerator implements IDhApiWorldGenerator {
      */
     @Override
     public CompletableFuture<Void> generateLod(
+            int chunkPosMinX, int chunkPosMinZ, int lodPosX, int lodPosZ,
+            byte detailLevel, IDhApiFullDataSource pooledFullDataSource,
+            EDhApiDistantGeneratorMode mode, ExecutorService executor,
+            Consumer<IDhApiFullDataSource> resultConsumer) {
+        // Учёт задач для автовыключения /aeroworld genopt (GenOptState): в работе и время последней активности.
+        GenOptState.dhTaskStarted();
+        try {
+            CompletableFuture<Void> future = generateLodImpl(chunkPosMinX, chunkPosMinZ, lodPosX, lodPosZ, detailLevel,
+                    pooledFullDataSource, mode, executor, resultConsumer);
+            // возвращаем исходный future (не производный): отмена его DH-ом должна доходить до задачи
+            future.whenComplete((v, t) -> GenOptState.dhTaskDone());
+            return future;
+        } catch (Throwable t) {
+            GenOptState.dhTaskDone();
+            throw t;
+        }
+    }
+
+    private CompletableFuture<Void> generateLodImpl(
             int chunkPosMinX, int chunkPosMinZ, int lodPosX, int lodPosZ,
             byte detailLevel, IDhApiFullDataSource pooledFullDataSource,
             EDhApiDistantGeneratorMode mode, ExecutorService executor,

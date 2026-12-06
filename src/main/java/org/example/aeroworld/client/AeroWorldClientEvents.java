@@ -33,9 +33,10 @@ public class AeroWorldClientEvents {
     }
 
     /** FPS, пока мир не рисуется (genopt on): кадр дешёвый, лишние кадры только отнимают процессор. */
-    private static final int GENOPT_FPS = 10;
-    /** true: лимит FPS окна сейчас наш (его надо вернуть из настроек). */
+    private static final int GENOPT_FPS = 30;
+    /** true: лимит FPS сейчас наш. DH берёт бюджет задач render-потока из этой настройки, поэтому меняем настройку, а не окно. */
     private static boolean fpsCapped;
+    private static int savedFramerateLimit;
     /** Настройки клиента до genopt (-1: не меняли). */
     private static int savedRenderDistance = -1;
     private static int savedSimulationDistance;
@@ -50,7 +51,8 @@ public class AeroWorldClientEvents {
         }
         if (GenOptState.renderOff != fpsCapped) {
             fpsCapped = GenOptState.renderOff;
-            mc.getWindow().setFramerateLimit(fpsCapped ? GENOPT_FPS : mc.options.framerateLimit().get());
+            if (fpsCapped) savedFramerateLimit = mc.options.framerateLimit().get();
+            mc.options.framerateLimit().set(fpsCapped ? GENOPT_FPS : savedFramerateLimit);
         }
         // Сервер одиночной игры каждый тик берёт дальности из настроек клиента, поэтому меняем их здесь и возвращаем.
         // Пока genopt включён, не сохраняйте настройки (окно настроек, F11): в options.txt попадут минимальные значения.

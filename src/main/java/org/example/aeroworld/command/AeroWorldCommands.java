@@ -100,9 +100,13 @@ public final class AeroWorldCommands {
                         .then(Commands.literal("disable")
                                 .executes(ctx -> runDhOpt(ctx, false))))
                 .then(Commands.literal("genopt")
-                        .then(Commands.literal("on").executes(ctx -> runGenOpt(ctx, true, false))
-                                .then(Commands.literal("lite").executes(ctx -> runGenOpt(ctx, true, true))))
-                        .then(Commands.literal("off").executes(ctx -> runGenOpt(ctx, false, false))))
+                        .then(Commands.literal("on").executes(ctx -> runGenOpt(ctx, true, false, 0))
+                                .then(Commands.argument("minutes", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 720))
+                                        .executes(ctx -> runGenOpt(ctx, true, false, com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "minutes"))))
+                                .then(Commands.literal("lite").executes(ctx -> runGenOpt(ctx, true, true, 0))
+                                        .then(Commands.argument("minutes", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 720))
+                                                .executes(ctx -> runGenOpt(ctx, true, true, com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "minutes"))))))
+                        .then(Commands.literal("off").executes(ctx -> runGenOpt(ctx, false, false, 0))))
                 .then(Commands.literal("biomeAt")
                         .executes(AeroWorldCommands::runBiomeAtPlayer)
                         .then(Commands.argument("x", com.mojang.brigadier.arguments.IntegerArgumentType.integer())
@@ -132,13 +136,14 @@ public final class AeroWorldCommands {
     }
 
     /**
-     * {@code /aeroworld genopt on [lite]|off} — режим «всё процессорное время на загрузку чанков», вся логика
+     * {@code /aeroworld genopt on [lite] [минуты]|off} — режим «всё процессорное время на загрузку чанков», вся логика
      * в {@link GenOptMode}: заморозка тиков, отключение отрисовки мира и рендера DH, приоритеты потоков; без
-     * {@code lite} ещё выключенное сохранение и минимальные дальности. {@code off} возвращает всё.
+     * {@code lite} ещё выключенное сохранение и минимальные дальности. {@code off} возвращает всё; само выключается,
+     * когда генерация DH молчит 30 с или истёк таймер (минуты).
      */
-    private static int runGenOpt(CommandContext<CommandSourceStack> ctx, boolean on, boolean lite) {
+    private static int runGenOpt(CommandContext<CommandSourceStack> ctx, boolean on, boolean lite, int minutes) {
         CommandSourceStack source = ctx.getSource();
-        String result = on ? GenOptMode.enable(source.getServer(), lite) : GenOptMode.disable(source.getServer());
+        String result = on ? GenOptMode.enable(source.getServer(), lite, minutes) : GenOptMode.disable(source.getServer());
         source.sendSuccess(() -> Component.literal("[AeroWorld] genopt: " + result), true);
         return 1;
     }
