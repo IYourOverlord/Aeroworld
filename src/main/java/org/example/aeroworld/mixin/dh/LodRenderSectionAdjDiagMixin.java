@@ -14,12 +14,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 
-/**
- * Диагностика швов на границах секций LOD: DH рисует полноразмерные боковые грани (в т.ч. воды),
- * если данные соседней секции пусты (ColumnBox.makeAdjVerticalQuad, size == 0). Здесь считается,
- * сколько раз при сборке буфера соседняя секция оказалась отсутствующей или пустой, и логируются
- * первые случаи с позицией и направлением.
- */
 @Mixin(targets = "com.seibel.distanthorizons.core.render.QuadTree.LodRenderSection", remap = false)
 public class LodRenderSectionAdjDiagMixin {
 

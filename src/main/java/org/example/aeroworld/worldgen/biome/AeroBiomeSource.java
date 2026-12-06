@@ -11,13 +11,8 @@ import org.example.aeroworld.worldgen.noise.AeroNoise;
 import java.util.Optional;
 import java.util.stream.Stream;
 
-/**
- * AeroBiomeSource — биомный источник для AeroWorld с кастомным noise-based распределением для Layer 1
- * и aeroworld:* биомами для островов.
- */
 public class AeroBiomeSource extends BiomeSource {
 
-    // JSON-формат: { "type": "aeroworld:aero_biome_source", "preset": "minecraft:overworld" }
     public static final MapCodec<AeroBiomeSource> CODEC =
             MultiNoiseBiomeSource.CODEC.xmap(
                     AeroBiomeSource::new,
@@ -40,25 +35,18 @@ public class AeroBiomeSource extends BiomeSource {
             "wisteria_grove", "ashen_plateau", "deep_lake"
     };
 
-    /** Биом глубокого озера: клон deep_ocean, нужен для океанического монумента на дне. */
     public static final String DEEP_LAKE = "deep_lake";
 
     private final MultiNoiseBiomeSource delegate;
-    /** Соли шума температуры и влажности: их же использует {@code Layer1TerrainGenerator} для проверки биома jungle. */
     public static final long TEMP_SALT = 0x11223344L;
     public static final long HUMID_SALT = 0x55667788L;
 
-    /**
-     * Всё, что зависит от сида, Layer1 и overlay, одним неизменяемым блоком: {@link #reconfigure} и {@link #attachTerrain}
-     * подменяют его целиком, поэтому читатели (потоки генерации чанков и LOD) всегда видят согласованный набор.
-     */
     private static final class Params {
         final long seed;
         final org.example.aeroworld.worldgen.layer.Layer1FlatGenerator layer1;
         final AeroNoise tempNoise;
         final AeroNoise humidityNoise;
         final AeroNoise deepDarkNoise;
-        /** Какие реальные входы рельефа брать; null = все (настроенная копия). У поля: набор из {@link #OVERLAY}. */
         final java.util.Set<BiomeOverlay> overlay;
 
         Params(long seed, org.example.aeroworld.worldgen.layer.Layer1FlatGenerator layer1) {
@@ -95,18 +83,11 @@ public class AeroBiomeSource extends BiomeSource {
         final Holder<Biome>[] layer1Biomes = new Holder[64];
         final boolean[] hasDeepDark = new boolean[64];
         final Holder<Biome>[] deepDarkBiomes = new Holder[64];
-        /** Биомы колонок для аналитических путей ({@link #columnBiomes}); каждая запись сама хранит свои параметры. */
         final ColumnBiomes[] columns = new ColumnBiomes[64];
-        Params owner; // для каких параметров заполнен кэш; при смене сброс (см. getNoiseBiome)
+        Params owner;
     }
 
-    /**
-     * Биомы колонки для аналитических путей (LOD): слой 1 и острова. Оба зависят только от кварт-ячейки 4x4 ({@link AeroBiomeSource#quartSnap}),
-     * поэтому считаются один раз на ячейку. Биом островов берётся лениво: большинство колонок вне островов.
-     * Не передавать между потоками: ленивые поля не синхронизированы (запись живёт в потоковом кэше).
-     */
     public static final class ColumnBiomes {
-        /** Нет биомов (LOD без сэмплинга биомов): все имена и холдеры null. */
         public static final ColumnBiomes NONE = new ColumnBiomes(null, null, 0, 0, null, 0.0, 0.0);
 
         private final AeroBiomeSource src;
@@ -129,12 +110,10 @@ public class AeroBiomeSource extends BiomeSource {
             this.humid = humid;
         }
 
-        /** Полное имя биома слоя 1 ({@code aeroworld:...}) или null. */
         public String layer1Name() { return layer1Name; }
 
         public Holder<Biome> layer1Holder() { return layer1Holder; }
 
-        /** Полное имя биома островов ({@code aeroworld:...}) или null; считается при первом обращении. */
         public String islandName() { resolveIsland(); return islandName; }
 
         public Holder<Biome> islandHolder() { resolveIsland(); return islandHolder; }
@@ -160,19 +139,10 @@ public class AeroBiomeSource extends BiomeSource {
         this.params   = new Params(seed, layer1);
     }
 
-    /** Сид источника, созданного в поле ChunkGenerator (по нему считает биомы реальная генерация). */
     public static final long DEFAULT_SEED = 0xAE40F9C3L;
 
-    /**
-     * Замороженные входы карты реальных чанков (поле ChunkGenerator без Layer1): суша без хребта и плато.
-     * Для cont >= 0 {@link #resolveLayer1Biome} от cont не зависит, поэтому раскладка суши от этих значений не меняется.
-     */
     public static final double FIELD_CONT = 0.2, FIELD_EROSION = 0.0, FIELD_RIDGE = 0.0, FIELD_PLATEAU = 0.0;
 
-    /**
-     * Единая формула температуры/влажности. wx/wz - координаты кварт-ячейки (quart*4): так считает
-     * {@link #getNoiseBiome}, а аналитические пути приводят блок к ней через {@code (b >> 2) << 2}.
-     */
     public static double temperature(AeroNoise n, double wx, double wz) {
         return n.fbm2D(wx * 0.0008, wz * 0.0008, 3, 2.0, 0.5);
     }
@@ -183,25 +153,15 @@ public class AeroBiomeSource extends BiomeSource {
 
     private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
 
-    /**
-     * Включённые слои рельефа для поля ({@code -Daeroworld.biomeOverlay=water,plateau,...}); по умолчанию
-     * {@code water,plateau,rivers}, {@code none} выключает всё.
-     * <p>WATER даёт реальные континентальность и маску глубокого озера: океаны, пляжи, deep_lake. На суше (cont >= 0)
-     * при замороженных эрозии, хребте и плато {@link #resolveLayer1Biome} от cont не зависит, поэтому раскладка суши прежняя;
-     * исключение: deep_lake перекрывает сушу там, где реально есть глубокое озеро. {@code stony_shore} недостижим
-     * (нужна эрозия < -0.2, а она заморожена в 0): на берегу будут только beach и snowy_beach.
-     */
     public static final java.util.Set<BiomeOverlay> OVERLAY =
             BiomeOverlay.fromProperty(System.getProperty("aeroworld.biomeOverlay"), m -> LOGGER.warn(m));
 
-    /** Разрешённые биомы суши ({@code -Daeroworld.biomeLand}, по умолчанию пусто), см. {@link BiomeOverlay#LAND_BIOMES}. */
     public static final java.util.Set<String> LAND =
             BiomeOverlay.parseLand(System.getProperty("aeroworld.biomeLand"), m -> LOGGER.warn(m));
 
     private static final BiomeOverlay.Inputs FIELD_INPUTS =
             new BiomeOverlay.Inputs(FIELD_CONT, FIELD_EROSION, FIELD_RIDGE, FIELD_PLATEAU, false);
 
-    /** Биом карты реальных чанков по замороженным входам (без океанов, гор и deep_lake). */
     public static String resolveFieldBiome(double temp, double humid) {
         return resolveLayer1Biome(FIELD_CONT, FIELD_EROSION, FIELD_RIDGE, FIELD_PLATEAU, temp, humid, false);
     }
@@ -222,12 +182,6 @@ public class AeroBiomeSource extends BiomeSource {
         return new AeroBiomeSource(delegate, p.seed, newLayer1);
     }
 
-    /**
-     * Меняет сид и Layer1 <b>у этого же экземпляра</b>. Нужен, потому что ванильный {@code ChunkGenerator} держит
-     * источник биомов в своём поле и {@code createBiomes} читает именно его: копия через {@link #withSeed}/{@link #withRingChecker}
-     * оставляла реальным чанкам старый экземпляр (сид по умолчанию, без континентальности), а LOD считал по новому, и биомы
-     * (а с ними песок/снег/подзол) расходились.
-     */
     public synchronized void reconfigure(long newSeed,
                                          org.example.aeroworld.worldgen.layer.Layer1FlatGenerator newLayer1) {
         Params p = params;
@@ -235,12 +189,6 @@ public class AeroBiomeSource extends BiomeSource {
         params = new Params(newSeed, newLayer1);
     }
 
-    /**
-     * Привязывает рельеф к ЭТОМУ экземпляру, сид не трогает (в отличие от {@link #reconfigure}): температура и влажность
-     * остаются по {@link #DEFAULT_SEED}, раскладка суши прежняя, реальные входы берутся только для слоёв из {@link #OVERLAY}.
-     * Потокобезопасно: {@code Params} неизменяем, подмена одним volatile-присваиванием; читатели берут {@code params}
-     * один раз на вызов, а потоковый кэш колонок сбрасывается при {@code cache.owner != p}.
-     */
     public synchronized void attachTerrain(org.example.aeroworld.worldgen.layer.Layer1FlatGenerator newLayer1) {
         Params p = params;
         if (p.layer1 == newLayer1 && p.overlay == OVERLAY) return;
@@ -248,12 +196,11 @@ public class AeroBiomeSource extends BiomeSource {
         LOGGER.info("[Biome] рельеф привязан к полю: overlay={}, land={}", OVERLAY, LAND);
     }
 
-    /** Реальные входы рельефа в точке; cont и ridge считаются один раз (нужны и плато). */
     private static final class TerrainReal implements BiomeOverlay.Real {
         private final Layer1TerrainGenerator t;
         private final double wx, wz;
         private double cont = Double.NaN, ridge = Double.NaN;
-        private Boolean lake; // select() зовёт deepLake() и для legacy, и для full: считаем один раз
+        private Boolean lake;
 
         TerrainReal(Layer1TerrainGenerator t, double wx, double wz) { this.t = t; this.wx = wx; this.wz = wz; }
 
@@ -265,7 +212,6 @@ public class AeroBiomeSource extends BiomeSource {
         public boolean river() { return t.isRiverChannel((int) wx, (int) wz); }
     }
 
-    /** Входы формулы биома в точке: замороженные без рельефа, иначе реальные с учётом overlay (null = все). */
     private static BiomeOverlay.Inputs inputs(Layer1TerrainGenerator terrain, java.util.Set<BiomeOverlay> overlay,
                                               double wx, double wz) {
         if (terrain == null) return FIELD_INPUTS;
@@ -276,11 +222,6 @@ public class AeroBiomeSource extends BiomeSource {
         return inputs(p.layer1 != null ? p.layer1.getTerrainGenerator() : null, p.overlay, wx, wz);
     }
 
-    /**
-     * Биом карты реальных чанков в точке (wx, wz кварт-ячейки) при заданном overlay (null = всё реальное, как у настроенной
-     * копии). Одна формула для источника и для {@code Layer1TerrainGenerator.isJungle}, чтобы сенот не оказался в клетке,
-     * которую источник называет океаном.
-     */
     public static String resolveFieldBiomeAt(Layer1TerrainGenerator terrain, java.util.Set<BiomeOverlay> overlay,
                                              double wx, double wz, double temp, double humid) {
         if (terrain == null) return resolveFieldBiome(temp, humid);
@@ -326,7 +267,6 @@ public class AeroBiomeSource extends BiomeSource {
 
     private static final int LAYER1_MAX_NOISE_Y = Layer1TerrainGenerator.MAX_Y / 4;
 
-    /** Кварт-высота выше слоя 1: биом там зависит только от (x, z), см. {@link #getNoiseBiome}. */
     public static boolean isIslandOnlyQuartY(int quartY) {
         return quartY > LAYER1_MAX_NOISE_Y;
     }
@@ -368,8 +308,6 @@ public class AeroBiomeSource extends BiomeSource {
                     p.overlay, wx, wz, temp, humid);
             boolean deepLake = DEEP_LAKE.equals(biomeName);
             layer1Biome = findAeroBiome(biomeName).orElseGet(() -> delegate.getNoiseBiome(x, y, z, sampler));
-            // Пятно deep_dark на Y <= -8 не должно заменять биом на дне озера: ванильная проверка биома старта
-            // монумента берёт биом на высоте дна и иначе отклоняла бы его.
             if (deepLake) {
                 hasDD = false;
                 ddBiome = null;
@@ -396,12 +334,10 @@ public class AeroBiomeSource extends BiomeSource {
         return layer1Biome;
     }
 
-    /** То же, но {@code deepLake} (маска {@code Layer1TerrainGenerator.isDeepLake}) даёт биом {@link #DEEP_LAKE}. */
     public static String resolveLayer1Biome(double cont, double eros, double ridge, double plateau, double temp,
                                             double humid, boolean deepLake) {
         if (deepLake) return DEEP_LAKE;
 
-        // 1. Океан
         if (cont < -0.05) {
             boolean deep = cont < -0.20;
             if (temp < -0.3) {
@@ -417,26 +353,22 @@ public class AeroBiomeSource extends BiomeSource {
             }
         }
 
-        // 2. Побережье / пляж
         if (cont < 0.0) {
             if (eros < -0.2) return "stony_shore";
             if (temp < -0.2) return "snowy_beach";
             return "beach";
         }
 
-        // 2б. Плато ashen_plateau: маска из Layer1TerrainGenerator.getPlateauMask (та же, что поднимает рельеф).
         if (PlateauTerrace.isPlateauBiome(plateau, cont, ridge, temp)) {
             return "ashen_plateau";
         }
 
-        // 3. Continuous ridge biomes.
         if (ridge >= 0.70) {
             if (temp < -0.10) return "frozen_peaks";
             if (temp >= 0.20 && humid <= -0.18) return "volcanic_wastes";
             return humid >= 0.05 ? "alpine_meadow" : "karst_highlands";
         }
 
-        // 4. Суша: горы и пики
         if (eros < -0.35) {
             if (temp < -0.3) return "frozen_peaks";
             if (temp < 0.1)  return "jagged_peaks";
@@ -444,25 +376,20 @@ public class AeroBiomeSource extends BiomeSource {
             return "windswept_hills";
         }
 
-        // 5. Холодно
         if (temp < -0.3) {
             if (humid > 0.1) return "snowy_taiga";
             if (humid < -0.2 && eros < -0.1) return "ice_spikes";
             return "snowy_plains";
         }
 
-        // 6. Умеренно-холодно
         if (temp < 0.0) {
             if (humid > 0.2) return "old_growth_pine_taiga";
             if (humid > -0.1) return "taiga";
             return "windswept_forest";
         }
 
-        // 7. Temperate (temp здесь уже >= 0; лестница общая с островами)
         if (temp < 0.16) return resolveIslandBiome(temp, humid);
 
-        // 8. Warm climates. Thresholds are intentionally centred on the observed
-        // fBm range so every vanilla arid biome receives a meaningful share.
         if (temp >= 0.16 && humid <= -0.18) {
             return ridge >= 0.45 ? "eroded_badlands" : "badlands";
         }
@@ -478,14 +405,6 @@ public class AeroBiomeSource extends BiomeSource {
         return "bamboo_jungle";
     }
 
-    /**
-     * Округляет блочную координату к сетке кварт-ячеек (4 блока), в точности как
-     * ванильное хранилище биомов чанка ({@code ChunkAccess.getNoiseBiome(quartX, quartY, quartZ)}
-     * -> {@link #getNoiseBiome} -> {@code wx = quartX * 4.0}). Без этого округления
-     * аналитический путь ({@code AeroColumnModel}, Distant Horizons SeedGen) сэмплирует климатический
-     * шум по точной блочной координате и вблизи порогов {@link #resolveLayer1Biome}/{@link #resolveIslandBiome}
-     * может получить другую категорию биома, чем реально сгенерированный чанк с тем же XZ.
-     */
     private static double quartSnap(int blockCoord) {
         return (blockCoord >> 2) << 2;
     }
@@ -499,11 +418,6 @@ public class AeroBiomeSource extends BiomeSource {
         return resolveFieldBiomeAt(p.layer1 != null ? p.layer1.getTerrainGenerator() : null, p.overlay, wx, wz, temp, humid);
     }
 
-    /**
-     * Биомы слоя 1 и островов в колонке: те же значения, что {@link #getLayer1BiomeName} и {@link #getIslandBiomeName}, но
-     * температура и влажность считаются один раз, а результат переиспользуется для всех колонок одной кварт-ячейки
-     * (на detail 0 это 16 колонок). Запись с ненайденным холдером биома слоя 1 не переиспользуется: реестр мог ещё не прогреться.
-     */
     public ColumnBiomes columnBiomes(int blockX, int blockZ) {
         Params p = params;
         int qx = blockX >> 2, qz = blockZ >> 2;
@@ -528,7 +442,6 @@ public class AeroBiomeSource extends BiomeSource {
         double wz = quartSnap(blockZ);
         double dd = p.deepDarkNoise.fbm2D(wx * DEEP_DARK_NOISE_SCALE, wz * DEEP_DARK_NOISE_SCALE, 3, 2.0, 0.5);
         if (dd <= DEEP_DARK_THRESHOLD) return false;
-        // как в getNoiseBiome: на дне глубокого озера deep_dark не перекрывает biom озера
         return p.layer1 == null || !inputs(p, wx, wz).deepLake();
     }
 
@@ -599,10 +512,6 @@ public class AeroBiomeSource extends BiomeSource {
             return cached;
         }
         Optional<Holder<Biome>> resolved = lookupAeroBiome(path);
-        // Only cache successful resolutions: a miss usually means the biome
-        // registry / AeroBiomeRegistryCache wasn't warmed up yet (e.g. first
-        // DH SeedGen worker call racing world init). Caching Optional.empty()
-        // here would permanently poison this biome name for the whole session.
         if (resolved.isPresent()) {
             aeroBiomeNameCache.put(path, resolved);
         }

@@ -3,9 +3,6 @@ package org.example.aeroworld.config;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-/**
- * Настройки интеграции с Distant Horizons SeedGen override.
- */
 public record DhOverrideSettings(
         boolean enabled,
         int layer2DetailThreshold,

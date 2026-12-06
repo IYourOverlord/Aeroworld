@@ -5,24 +5,15 @@ import java.util.List;
 import java.util.Random;
 import java.util.Set;
 
-/**
- * Self-check для {@link BiomeOverlay} (Minecraft не нужен). Из корня репозитория:
- * {@code java -m jdk.compiler/com.sun.tools.javac.Main -d /tmp/bo src/main/java/org/example/aeroworld/worldgen/biome/BiomeOverlay.java
- * src/main/java/org/example/aeroworld/worldgen/biome/BiomeOverlaySelfCheck.java
- * src/main/java/org/example/aeroworld/worldgen/layer/PlateauTerrace.java src/main/java/org/example/aeroworld/worldgen/noise/AeroNoise.java
- * && java -ea -cp /tmp/bo org.example.aeroworld.worldgen.biome.BiomeOverlaySelfCheck}
- */
 public final class BiomeOverlaySelfCheck {
 
     public static void main(String[] args) {
         List<String> warns = new ArrayList<>();
-        // compareSources: тип различается -> MISMATCH, вариант океана -> мягкая пометка, суша-суша -> пусто
         assert BiomeOverlay.compareSources("ocean", "ocean").isEmpty() : "одинаковые";
         assert BiomeOverlay.compareSources("ocean", "warm_ocean").equals("variant differs") : "вариант океана";
         assert BiomeOverlay.compareSources("deep_ocean", "deep_lake").equals("MISMATCH") : "океан/озеро";
         assert BiomeOverlay.compareSources("taiga", "ocean").equals("MISMATCH") : "суша/океан";
         assert BiomeOverlay.compareSources("beach", "taiga").isEmpty() : "суша/суша не помечается";
-        // парсер: пусто, null, регистр, пробелы, дубликаты, мусор
         assert BiomeOverlay.parse(null, warns::add).isEmpty() : "null";
         assert BiomeOverlay.parse("", warns::add).isEmpty() : "пустая строка";
         assert BiomeOverlay.parse(" , ,", warns::add).isEmpty() : "одни запятые";
@@ -35,9 +26,8 @@ public final class BiomeOverlaySelfCheck {
         try {
             BiomeOverlay.parse("water", warns::add).add(BiomeOverlay.PEAKS);
             throw new AssertionError("набор должен быть неизменяемым");
-        } catch (UnsupportedOperationException expected) { /* ok */ }
+        } catch (UnsupportedOperationException expected) {  }
 
-        // свойство: по умолчанию water, none и пустое значение выключают всё
         assert BiomeOverlay.fromProperty(null, warns::add)
                 .equals(Set.of(BiomeOverlay.WATER, BiomeOverlay.PLATEAU, BiomeOverlay.RIVERS)) : "по умолчанию water,plateau,rivers";
         assert BiomeOverlay.fromProperty("water", warns::add).equals(Set.of(BiomeOverlay.WATER)) : "явный water отключает плато и реки";
@@ -48,7 +38,6 @@ public final class BiomeOverlaySelfCheck {
         assert BiomeOverlay.fromProperty("plateau", warns::add).equals(Set.of(BiomeOverlay.PLATEAU)) : "явное значение вместо умолчания";
         assert warns.size() == 1 : "none/default не должны предупреждать: " + warns;
 
-        // select: до/после на чистой функции входов
         BiomeOverlay.Inputs field = new BiomeOverlay.Inputs(0.2, 0.0, 0.0, 0.0, false);
         Random r = new Random(42);
         Set<BiomeOverlay> none = BiomeOverlay.parse("", warns::add);
@@ -69,14 +58,12 @@ public final class BiomeOverlaySelfCheck {
                     && pc.calls.isEmpty() : "PLATEAU и RIVERS входы не трогают: PLATEAU это синоним ashen_plateau в biomeLand";
         }
 
-        // biomeLand: парсер
         warns.clear();
         assert BiomeOverlay.parseLand(null, warns::add).isEmpty() && BiomeOverlay.parseLand("none", warns::add).isEmpty() : "пусто";
         assert BiomeOverlay.parseLand(" AeroWorld:Jagged_Peaks, stony_peaks,bogus", warns::add)
                 .equals(Set.of("jagged_peaks", "stony_peaks")) : "префикс, регистр, мусор";
         assert warns.size() == 1 && warns.get(0).contains("bogus") : warns;
 
-        // resolveWithLand на синтетической сетке реальных входов (резолвер повторяет ступени 1..4 resolveLayer1Biome)
         Set<BiomeOverlay> water = Set.of(BiomeOverlay.WATER);
         Set<BiomeOverlay> waterPlateau = Set.of(BiomeOverlay.WATER, BiomeOverlay.PLATEAU);
         java.util.Map<String, Integer> changed = new java.util.TreeMap<>();
@@ -91,24 +78,19 @@ public final class BiomeOverlaySelfCheck {
             java.util.function.Function<BiomeOverlay.Inputs, String> res = in -> ladder(in, temp, humid);
             String legacy = res.apply(BiomeOverlay.select(water, new Counting(real), field));
             String full = res.apply(real);
-            // пустой список: ровно прежний вывод (и реальные входы лишний раз не считаются)
             Counting cn = new Counting(real);
             assert BiomeOverlay.resolveWithLand(water, Set.of(), cn, field, res).equals(legacy) : "пустой список";
             assert cn.calls.equals(List.of("cont", "deepLake")) : "пустой список не считает эрозию/хребет/плато: " + cn.calls;
-            // копия для структур: всегда full
             assert BiomeOverlay.resolveWithLand(null, Set.of("jagged_peaks"), new Counting(real), field, res).equals(full) : "копия = full";
-            // каждый разрешённый биом: full, если full == он, иначе legacy
             for (String b : BiomeOverlay.LAND_BIOMES) {
                 String got = BiomeOverlay.resolveWithLand(water, Set.of(b), new Counting(real), field, res);
                 assert got.equals(full.equals(b) ? full : legacy) : b + " " + got + " full=" + full + " legacy=" + legacy;
                 if (!legacy.equals(full) && full.equals(b)) changed.merge(b, 1, Integer::sum);
             }
-            // PLATEAU = ashen_plateau в списке
             assert BiomeOverlay.resolveWithLand(waterPlateau, Set.of(), new Counting(real), field, res)
                     .equals(BiomeOverlay.resolveWithLand(water, Set.of("ashen_plateau"), new Counting(real), field, res)) : "синоним PLATEAU";
         }
         for (String b : BiomeOverlay.LAND_BIOMES) assert changed.containsKey(b) : "сетка не покрыла " + b;
-        // withRiver: выключен = биом как есть и без вызовов; включён = river/frozen_river только на суше вне deep_lake
         Set<BiomeOverlay> rv = Set.of(BiomeOverlay.WATER, BiomeOverlay.RIVERS);
         for (double cont : new double[]{-0.3, 0.0, 0.4}) for (boolean riverCol : new boolean[]{false, true})
         for (String b : new String[]{"taiga", "deep_lake", "ocean"}) for (double temp : new double[]{-0.5, 0.2}) {
@@ -123,7 +105,6 @@ public final class BiomeOverlaySelfCheck {
         System.out.println("BiomeOverlaySelfCheck ok");
     }
 
-    /** Ступени 0..4 resolveLayer1Biome (AeroBiomeSource тянет Minecraft, поэтому повторено здесь); дальше "land". */
     private static String ladder(BiomeOverlay.Inputs in, double temp, double humid) {
         if (in.deepLake()) return "deep_lake";
         if (in.cont() < -0.05) return "ocean";
@@ -143,7 +124,6 @@ public final class BiomeOverlaySelfCheck {
         return "land";
     }
 
-    /** Real поверх готовых значений, запоминает, что у него спросили. */
     private static final class Counting implements BiomeOverlay.Real {
         final BiomeOverlay.Inputs v;
         final List<String> calls = new ArrayList<>();

@@ -8,12 +8,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-/**
- * Пропагатор DH (только измерение): сколько задач и каких ставит пропагатор и сколько из них повторы по той же позиции.
- * В {@code runParentUpdates}/{@code runChildUpdates} позиция запоминается при {@code updatingPosSet.add}, затем задача
- * оборачивается в {@code execute}; строка {@code Prop:} в логе. Включается плагином только при {@code -Daeroworld.dhPoolStats=true}.
- * {@code require = 0}: при другой версии DH измерение молча не работает (в логе не будет строки {@code Prop:}).
- */
 @Mixin(targets = "com.seibel.distanthorizons.core.file.fullDatafile.V2.FullDataUpdatePropagatorV2", remap = false)
 public class PropagateStatsMixin {
 

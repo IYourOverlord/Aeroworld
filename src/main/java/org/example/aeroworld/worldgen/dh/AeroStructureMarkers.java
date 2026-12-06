@@ -34,47 +34,18 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Минималистичные маркеры структур на аналитическом LOD: на месте структуры стоит её миниатюра
- * ({@link AeroStructureIcon}: деревня — домик, монумент — башенка и т. д.), неизвестные структуры — цветной шпиль.
- *
- * <p>Позиции берутся пробной генерацией стартов: для каждого чанка-кандидата ({@link RandomSpreadStructurePlacement},
- * уже прошедшего {@code isStructureChunk}) вызывается наш {@code createStructures} на одноразовом {@link ProtoChunk}.
- * Это тот же код, что в реальном мире, включая {@code StructureSupportValidator}: отклонённые структуры маркера не
- * получают. Результат кэшируется по ячейкам {@link #CELL} x {@link #CELL} чанков до конца сессии. Подземные структуры
- * и End City не рисуются, см. {@link AeroStructureIcon#shownOnLod}.</p>
- *
- * <p>Миниатюра всегда стоит на земле: основание — верх самого высокого непустого спана колонки в «своём»
- * вертикальном поясе ({@link #bandBottom}/{@link #bandTop} по верху bounding box структуры), деревья на этом месте
- * срезаются. Если в поясе под центром структуры ничего нет (центр над пустотой), маркер не рисуется, а не висит.</p>
- *
- * <p>Выключается {@code -Daeroworld.dhStructures=false}. Любой сбой пробной генерации один раз пишется в лог
- * и отключает маркеры до перезапуска (LOD при этом остаётся рабочим).</p>
- *
- * <p>ponytail: маркеры только на detail &lt;= {@link #MAX_DETAIL} (колонка до 32 блоков): секция больше
- * считала бы тысячи кандидатов в потоке DH. На грубых колонках миниатюра масштабируется в {@code step/4} раз
- * и рисуется выборкой по центру колонки (силуэт приблизительный). Апгрейд: считать ячейки заранее фоновым
- * потоком вокруг игрока. Концентрические кольца (strongholds) не учитываются. Уже сгенерированные секции LOD
- * маркеров не получат — нужна перегенерация БД LOD.</p>
- */
 public final class AeroStructureMarkers {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AeroStructureMarkers.class);
 
     public static final boolean ENABLED = !"false".equalsIgnoreCase(System.getProperty("aeroworld.dhStructures"));
-    /** Максимальный detail секции LOD, на которой рисуются маркеры. */
     public static final int MAX_DETAIL = 5;
-    /** Сторона ячейки кэша в чанках. */
     private static final int CELL = 32;
-    /** Границы вертикальных поясов: Layer 1 (до 350), Layer 2 (до 700), Layer 3 (до 1500), Layer 4. */
     private static final int[] BAND_TOPS = {350, 700, 1500, Integer.MAX_VALUE};
-    /** Деревья выше земли срезаются под миниатюрой в пределах этой высоты. */
     private static final int TREE_CLEAR = 96;
 
-    /** Точка структуры: центр (x, z), верх её bounding box и путь id (без namespace). */
     public record Marker(int x, int z, int topY, String path) {}
 
-    /** Часть миниатюры, попавшая в одну колонку секции: отрезки по вертикали (в ячейках) и масштаб ячейки в блоках. */
     public record Placed(Marker marker, List<AeroStructureIcon.Seg> segs, int scale) {}
 
     private final AeroWorldChunkGenerator generator;
@@ -87,11 +58,6 @@ public final class AeroStructureMarkers {
         this.level = level;
     }
 
-    /**
-     * Миниатюры структур в секции LOD, ключ {@code relX * width + relZ}. Секция: {@code width} колонок
-     * по {@code step} блоков от ({@code baseX}, {@code baseZ}). Ячейка миниатюры — {@code max(1, step/4)} блоков,
-     * колонка берёт отрезки той ячейки, в которую попал её центр.
-     */
     public Map<Integer, Placed> forSection(int baseX, int baseZ, int width, int step) {
         Map<Integer, Placed> out = new HashMap<>();
         if (failed) return out;
@@ -130,8 +96,6 @@ public final class AeroStructureMarkers {
             Set<Long> candidates = new LinkedHashSet<>();
             for (Holder<StructureSet> set : state.possibleStructureSets()) {
                 if (!(set.value().placement() instanceof RandomSpreadStructurePlacement spread)) continue;
-                // Подземные структуры и End City не рисуем; набор целиком пропускаем, чтобы не тратить пробы
-                // (шахты и End City имеют spacing=1, то есть 1024 пробы на ячейку)
                 if (set.value().structures().stream().allMatch(e -> e.structure().unwrapKey()
                         .map(k -> !AeroStructureIcon.shownOnLod(k.location().getPath())).orElse(false))) continue;
                 int sp = spread.spacing();
@@ -166,7 +130,6 @@ public final class AeroStructureMarkers {
         }
     }
 
-    /** Нижняя (исключительная) граница пояса, в котором стоит структура с верхом {@code topY}. */
     static int bandBottom(int topY) {
         int prev = Integer.MIN_VALUE;
         for (int top : BAND_TOPS) {
@@ -176,7 +139,6 @@ public final class AeroStructureMarkers {
         return prev;
     }
 
-    /** Верхняя (включительная) граница пояса, в котором стоит структура с верхом {@code topY}. */
     static int bandTop(int topY) {
         for (int top : BAND_TOPS) if (topY <= top) return top;
         return Integer.MAX_VALUE;
@@ -209,11 +171,6 @@ public final class AeroStructureMarkers {
         };
     }
 
-    /**
-     * Ставит часть миниатюры в колонку. Земля — верх самого высокого непустого не-древесного спана в поясе структуры
-     * (поверх подземных структур и воды тоже поверхность, не bounding box); деревья над землёй срезаются.
-     * Если земли в поясе нет, колонка не меняется. Биом миниатюры — биом спана-земли.
-     */
     public static List<AeroColumnModel.Span> apply(List<AeroColumnModel.Span> spans, Placed placed, int maxY) {
         int lo = bandBottom(placed.marker().topY()), hi = bandTop(placed.marker().topY());
         AeroColumnModel.Span host = null;

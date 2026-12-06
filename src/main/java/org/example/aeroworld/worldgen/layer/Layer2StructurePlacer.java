@@ -14,14 +14,8 @@ import org.example.aeroworld.worldgen.noise.IslandShape;
 
 import java.util.List;
 
-/**
- * Layer2StructurePlacer — регистрирует позиции для структур на островах Layer 2
- * через {@link org.example.aeroworld.structure.IslandStructureScheduler}.
- *
- */
 public final class Layer2StructurePlacer {
 
-    /** Id структуры-танка в PhysicalStructures. Без суффикса .nbt и без пути structures/. */
     private static final ResourceLocation TANK_ID =
             ResourceLocation.fromNamespaceAndPath("physical_structures", "tank21");
 
@@ -37,16 +31,6 @@ public final class Layer2StructurePlacer {
         this.sharedChunkCache = sharedChunkCache;
     }
 
-    /**
-     * Для каждого острова в чанке ставит XZ-центр в очередь планировщика.
-     *
-     * <p>Y <b>намеренно не вычисляется</b> — см. описание класса.</p>
-     *
-     * @param chunk     генерируемый чанк
-     * @param generator генератор нижних островов (для получения списка центров)
-     * @param rng       источник случайных чисел (не используется в текущей реализации,
-     *                  оставлен для совместимости с сигнатурой вызова из ChunkGenerator)
-     */
     public void placeForChunk(ChunkAccess chunk,
                               LowerIslandGenerator generator,
                               RandomSource rng) {
@@ -65,13 +49,8 @@ public final class Layer2StructurePlacer {
             int islandBlockX = ChunkKey.x(packed);
             int islandBlockZ = ChunkKey.z(packed);
 
-            // Обрабатываем только острова, чей центр находится в текущем чанке,
-            // чтобы избежать двойной регистрации при обработке соседних чанков.
             if ((islandBlockX >> 4) != chunkX || (islandBlockZ >> 4) != chunkZ) continue;
 
-            // tank21 ставится только на островах с тиром RICH. RICH недостижим
-            // для островов архипелага (центра/спутника) — см. Layer2VaultTrialPlacer,
-            // поэтому такие острова сразу отсекаются без вычисления тира.
             IslandPlacer placer = generator.getPlacer();
             boolean isArchipelagoIsland = placer.isArchipelagoCentre(packed)
                     || placer.findArchipelagoCentreFor(islandBlockX, islandBlockZ, generator.getSearchRadius())

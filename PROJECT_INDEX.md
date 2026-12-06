@@ -1,6 +1,6 @@
 # AeroWorld - Project Index
 
-Code card catalog and dependency graph of everything under `src/`. Verified against the code on 2026-10-18 (git 31108e6, working tree). Minecraft 1.21.1, NeoForge 21.1.x, Java 21, root package `org.example.aeroworld`.
+Code card catalog and dependency graph of everything under `src/`. Verified against the code on 2026-12-06 (git ac812c4, working tree). Minecraft 1.21.1, NeoForge 21.1.x, Java 21, root package `org.example.aeroworld`.
 
 ## How to read this file
 
@@ -40,7 +40,7 @@ Direct `.java` files per folder (not recursive), checked by section D of `check-
 | `org.example.aeroworld.worldgen.cache` | 6 файлов |
 | `org.example.aeroworld.worldgen.carver` | 1 файл |
 | `org.example.aeroworld.worldgen.column` | 6 файлов |
-| `org.example.aeroworld.worldgen.dh` | 33 файла |
+| `org.example.aeroworld.worldgen.dh` | 34 файла |
 | `org.example.aeroworld.worldgen.feature` | 1 файл |
 | `org.example.aeroworld.worldgen.feature.vault` | 7 файлов |
 | `org.example.aeroworld.worldgen.layer` | 15 файлов |
@@ -376,10 +376,10 @@ Dimension: min_y -64, height 2096, `getGenDepth` 2164, `getSeaLevel` 0 (dimensio
    - api: getRuleForBiome; sampleLayer1(...); records AeroTreeShape, Rule, TreeSpans
    - uses: Layer1TerrainGenerator
    - usedBy: AeroColumnModel, LowerIslandGenerator
-- **SliceVote** [lod-core] class, 88L - Pure-Java merge of several vertical columns into one by Y-slice voting (air ignored, most frequent solid wins), same scheme as DH 2x2 merge. Also `carve` for overwriting a Y range. No MC types.
+- **SliceVote** [lod-core] class, 176L - Pure-Java merge of several vertical columns into one by Y-slice voting (air ignored, most frequent solid wins), same scheme as DH 2x2 merge; optional quorumBelow makes slices under that Y solid only when at least half of the columns are solid (median top instead of max). Also `quantizeTop` rounds the ground top down to a multiple of the quantum (fewer 1-block steps on far LOD) and `unifyGround`, which paints the ground top block with the material of most samples instead of the top slice. Also `carve` for overwriting a Y range. No MC types.
    - api: carve(segs,lo,hi,fill); vote(cols,key,empty)
    - usedBy: AeroSeedWorldGenerator, AeroStructureMarkers
-- **SliceVoteSelfCheck** [selfcheck] class, 56L - Standalone `main` self-check (javac + java -ea) for SliceVote. Not part of the mod runtime.
+- **SliceVoteSelfCheck** [selfcheck] class, 94L - Standalone `main` self-check (javac + java -ea) for SliceVote. Not part of the mod runtime.
 
 ### worldgen/dh  - Distant Horizons integration, caches, limits, diagnostics
 - **AeroAdjReadStats** [dh-diag] class, 84L - Measures adjacent-section reads (getAdjForDirection): total time, repo query time, no-row cases, repeats. -Daeroworld.dhPoolStats.
@@ -393,6 +393,7 @@ Dimension: min_y -64, height 2096, `getGenDepth` 2164, `getSeaLevel` 0 (dimensio
 - **AeroCascadeLeaf** [dh-exp] class, 111L - Experiment (default OFF, -Daeroworld.dhCascadeLeafRadius=0): skip pushing coarse-section data down into detail-6 leaves far from the player, with re-arm when the player approaches. UNWIRED: no production caller (only its self-check).
    - api: setTarget(x,z); skip(detail,minX,minZ,width); rearmDue; shouldSkip(...)
    - usedBy: NONE (unreferenced)
+- **AeroCoarseSampleSelfCheck** [selfcheck] class, 211L - Standalone `main` self-check (javac + java -ea, only AeroNoise needed) of coarse-column top sampling on a copy of the mountain relief: compares max (old), median (SliceVote quorum), mean and corner lattice by neighbour height step, bias to a dense reference and jitter under a half-column grid shift, plus the share of neighbouring columns with different height with and without rounding the top to even. Not part of the mod runtime.
 - **AeroCascadeLeafSelfCheck** [selfcheck] class, 47L - Standalone `main` self-check (javac + java -ea) for AeroCascadeLeaf. Not part of the mod runtime.
 - **AeroCompleteSectionCache** [dh-cache] class, 167L - Bounded map (default 65536, config completeSectionCacheSize; the oldest confirmation is evicted, hits do not refresh) of positions confirmed fully generated, so getPositionsToRetrieve skips repeated quad-tree status scans. Active only when completeSectionCacheEnabled and dhOverrideEnabled are on. Hit/miss counters.
    - api: isConfirmedComplete; markComplete; invalidate; clear; logSummary
@@ -453,7 +454,7 @@ Dimension: min_y -64, height 2096, `getGenDepth` 2164, `getSeaLevel` 0 (dimensio
    - api: registerIfDhPresent()
    - uses: AeroSeedWorldGenerator, AeroWorldChunkGenerator, AeroWorldConfig
    - usedBy: AeroWorld
-- **AeroSeedWorldGenerator** [dh-core] class implements IDhApiWorldGenerator, 428L - IDhApiWorldGenerator override with a hybrid strategy. Leaves (detail 0) within realChunkRadius+32 blocks of a player (when DH chunk generation is enabled and mode is not PRE_EXISTING_ONLY) use DH's real chunk generator in single-phase mode (default; capped by REAL_LEAF_CAP, analytic fallback if declined), or with dhTwoPhase an analytic SURFACE pass first and real generation on the repeat request (AeroLeafLedger). Everything else is analytic from AeroColumnModel with detail-based sub-sampling (buildDominantSpans + SliceVote), structure markers, AeroFastDistantTerrain coarse layers; FEATURES step for detail 0, SURFACE otherwise.
+- **AeroSeedWorldGenerator** [dh-core] class implements IDhApiWorldGenerator, 428L - IDhApiWorldGenerator override with a hybrid strategy. Leaves (detail 0) within realChunkRadius+32 blocks of a player (when DH chunk generation is enabled and mode is not PRE_EXISTING_ONLY) use DH's real chunk generator in single-phase mode (default; capped by REAL_LEAF_CAP, analytic fallback if declined), or with dhTwoPhase an analytic SURFACE pass first and real generation on the repeat request (AeroLeafLedger). Everything else is analytic from AeroColumnModel with detail-based sub-sampling (buildDominantSpans + SliceVote, quorum below Layer 1 MAX_Y so the coarse ground top is a median; from detail 4 the land top is rounded down to even and its top block takes the majority material), structure markers, AeroFastDistantTerrain coarse layers; FEATURES step for detail 0, SURFACE otherwise.
    - api: generateLod(...); generateApiChunks(...); buildDominantSpans(...); getReturnType; close
    - uses: AeroBiomeSource, AeroColumnModel, AeroColumnWriter, AeroFastDistantTerrain, AeroLeafLedger, AeroPlayerAnchors, AeroStructureMarkers, AeroThroughputLimits, AeroWorldChunkGenerator, AeroWorldConfig, HighIslandGenerator, Layer1ColumnCache, Layer1TerrainGenerator, LowerIslandGenerator, SliceVote, UpperIslandGenerator
    - usedBy: AeroSeedWorldGenBinding, AeroWorldCommands

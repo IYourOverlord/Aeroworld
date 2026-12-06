@@ -15,35 +15,20 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.WeakHashMap;
 
-/**
- * Логика {@code /aeroworld genopt on [lite]|off}: все ресурсы процессора на загрузку чанков, пока игрок стоит на месте.
- * <p>
- * Всегда (on и on lite): заморозка тиков, отключение отрисовки мира на клиенте ({@link GenOptState#renderOff}),
- * выполнение render-задач DH вместо отменённого кадра ({@link #runDhRenderTasks}), приоритеты потоков (DH выше, клиентские ниже).
- * Без lite дополнительно: сохранение мира выключено (как {@code /save-off}, перед этим один полный save) и
- * минимальные дальности прорисовки и симуляции.
- * <p>
- * Всё, что меняется, запоминается и возвращается в {@link #disable}. Остановка сервера тоже возвращает всё
- * ({@link #onServerStopping}): иначе выход из мира при выключенном сохранении потерял бы всю сессию.
- */
 @EventBusSubscriber(modid = AeroWorld.MOD_ID, bus = EventBusSubscriber.Bus.GAME)
 public final class GenOptMode {
     private static final int MIN_VIEW = 2;
     private static final int MIN_SIMULATION = 5;
-    /** Выше обычного (5), но не максимум: поток сервера тоже участвует в загрузке чанков и не должен голодать. */
     private static final int DH_PRIORITY = 7;
     private static final int CLIENT_PRIORITY = 3;
 
-    /** Столько генерация DH должна молчать, чтобы очередь считалась пустой. */
     private static final long IDLE_MS = 30_000L;
 
     private static volatile boolean active;
     private static long enabledMs;
-    /** Таймер в мс или 0 (без таймера). */
     private static long timeoutMs;
     private static final Map<ServerLevel, Boolean> SAVED_NO_SAVE = new IdentityHashMap<>();
     private static final Map<Thread, Integer> SAVED_PRIORITY = new WeakHashMap<>();
-    /** Дальности выделенного сервера; у одиночной игры их держит клиент (сервер каждый тик берёт их из настроек клиента). */
     private static int savedView = -1;
     private static int savedSimulation = -1;
     private static Method dhRunTasks;
@@ -53,7 +38,6 @@ public final class GenOptMode {
 
     private GenOptMode() {}
 
-    /** @param minutes таймер автовыключения в минутах, 0: только по пустой очереди DH */
     public static synchronized String enable(MinecraftServer server, boolean lite, int minutes) {
         if (active) return "уже включён (/aeroworld genopt off вернёт всё как было).";
         active = true;
@@ -111,7 +95,6 @@ public final class GenOptMode {
         return "выключен: тики разморожены, рендер, сохранение, дальности и приоритеты потоков возвращены.";
     }
 
-    /** Возвращает всё, кроме заморозки тиков. Безопасно вызывать повторно. */
     private static void restore(MinecraftServer server) {
         active = false;
         GenOptState.renderOff = false;
@@ -136,10 +119,6 @@ public final class GenOptMode {
         }
     }
 
-    /**
-     * Раз в секунду проверяет автовыключение; потоки DH создаются лениво, поэтому приоритеты переприменяются раз в
-     * 5 секунд, пока режим включён.
-     */
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
         if (!active || event.getServer().getTickCount() % 20 != 0) return;
@@ -172,7 +151,6 @@ public final class GenOptMode {
         return ts;
     }
 
-    /** @return {потоков DH, клиентских потоков}, подошедших под правила (включая уже имеющих нужный приоритет). */
     private static int[] applyPriorities() {
         int[] n = new int[1];
         Thread[] ts = allThreads(n);
@@ -188,7 +166,6 @@ public final class GenOptMode {
         return new int[] {dh, client};
     }
 
-    /** Одна строка в лог: имена живых потоков (цифры заменены на N) с приоритетом, чтобы подогнать правила, если DH назвал потоки иначе. */
     private static void logThreadNames() {
         int[] n = new int[1];
         Thread[] ts = allThreads(n);
@@ -199,13 +176,6 @@ public final class GenOptMode {
         AeroWorld.LOGGER.info("[AeroWorld] genopt threads (name=priority: count): {}", names);
     }
 
-    /**
-     * Вызывается из {@code GameRendererMixin} вместо отменённого кадра мира. DH выгружает буферы LOD в GPU задачами
-     * на render-потоке, которые сам выполняет только из своего render-хука (внутри отменённого вызова), а потоки
-     * сборки LOD ждут их через join: без этого вызова DH вспоминает о задачах лишь сторожевым таймером раз в секунду.
-     * Бюджет времени DH берёт из настройки частоты кадров клиента (половина кадра), поэтому FPS и настройка
-     * поднимаются вместе. Рефлексия: DH остаётся мягкой зависимостью.
-     */
     public static void runDhRenderTasks() {
         if (dhTasksUnavailable) return;
         try {
@@ -217,9 +187,9 @@ public final class GenOptMode {
             dhRunTasks.invoke(dhTaskHandler);
         } catch (ReflectiveOperationException | LinkageError t) {
             if (dhRunTasks == null) {
-                dhTasksUnavailable = true; // DH нет или он другой версии
+                dhTasksUnavailable = true;
                 AeroWorld.LOGGER.info("[AeroWorld] genopt: DH render tasks unavailable: {}", t.toString());
-            } else if (!dhTasksFailureLogged) { // ошибка самой задачи DH: не спамим, но и не отключаемся
+            } else if (!dhTasksFailureLogged) {
                 dhTasksFailureLogged = true;
                 AeroWorld.LOGGER.warn("[AeroWorld] genopt: DH render tasks failed", t);
             }

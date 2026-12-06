@@ -8,10 +8,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Регулирует запуск задач генерации мира, отдавая приоритет загрузке геометрии на рендер,
- * если очередь рендера перегружена.
- */
 @Mixin(targets = "com.seibel.distanthorizons.core.util.threading.ThreadPoolUtil", remap = false)
 public class WorldGenSpeedGateMixin {
 

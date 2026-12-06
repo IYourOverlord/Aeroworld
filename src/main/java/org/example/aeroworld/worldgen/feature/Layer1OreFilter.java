@@ -6,26 +6,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
-/**
- * Пост-генерационный фильтр руд.
- *
- * ВЫЗЫВАЕТСЯ ОДИН РАЗ на чанк — сразу после кастомной генерации в
- * applyBiomeDecoration, только для центрального (текущего) чанка.
- *
- * Генерация руды отключена во ВСЕХ кастомных слоях (Layer1..4 OreGenerator,
- * Layer1FlatGenerator), поэтому единственный источник руды, который теперь
- * может встретиться в чанке — это ванильные фичи Minecraft, размещаемые
- * внутри super.applyBiomeDecoration() (обычная генерация руды ванильного
- * оверворлда/этого измерения через biome features).
- *
- * Правило фильтрации теперь одно и простое:
- *   По ВСЕЙ высоте чанка (все 4 слоя измерения) удалить ЛЮБУЮ руду
- *   (включая ancient debris в незеровских диапазонах, если такие есть)
- *   и заменить её на камень/дипслейт в зависимости от Y.
- *
- * Каждая LevelChunkSection проверяется за O(1) через hasOnlyAir() —
- * пустые секции пропускаются мгновенно.
- */
 public final class Layer1OreFilter {
 
     private static final BlockState BS_STONE     = Blocks.STONE    .defaultBlockState();
@@ -33,10 +13,6 @@ public final class Layer1OreFilter {
 
     private Layer1OreFilter() {}
 
-    /**
-     * Фильтрует один чанк (центральный) по всей высоте рудообразования, удаляя любую руду.
-     * Потокобезопасен — не читает и не пишет никакое разделяемое состояние.
-     */
     public static void applyToChunk(ChunkAccess chunk) {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         int baseX = chunk.getPos().x << 4;
@@ -45,14 +21,11 @@ public final class Layer1OreFilter {
         int sectionsCount = chunk.getSectionsCount();
         for (int si = 0; si < sectionsCount; si++) {
             int secBaseY = chunk.getSectionYFromSectionIndex(si) << 4;
-            // Ванильные руды генерируются только в Layer 1 (<= 320).
-            // Небесные острова (Y >= 400) не содержат руд — отсекаем сразу.
             if (secBaseY > 320) break;
 
             LevelChunkSection section = chunk.getSection(si);
             if (section == null || section.hasOnlyAir()) continue;
 
-            // O(1) проверка палитры секции: если в палитре нет руд, секция пропускается целиком
             if (!section.getStates().maybeHas(Layer1OreFilter::isOre)) continue;
 
             BlockState replacement = stoneReplacement(secBaseY);
@@ -71,7 +44,6 @@ public final class Layer1OreFilter {
         }
     }
 
-    // ── Helpers ───────────────────────────────────────────────────────────────
 
     private static boolean isOre(BlockState s) {
         return s.is(Blocks.COAL_ORE)          || s.is(Blocks.DEEPSLATE_COAL_ORE)

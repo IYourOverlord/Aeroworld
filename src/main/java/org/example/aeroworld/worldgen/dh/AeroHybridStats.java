@@ -9,34 +9,14 @@ import java.util.concurrent.atomic.AtomicLongArray;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Этап 0 гибридной прогрузки: измерения до правки логики. Только счётчики и лог раз в 30 с
- * (логгер {@code AeroWorld-HybridStats}); отключается {@code -Daeroworld.dhstats=false}.
- * <ol>
- *   <li><b>Повторные запросы</b>: {@link #onSection} помнит, какой веткой ответили на секцию в прошлый раз.
- *       Повтор после {@code OUTSIDE_FEATURES}/{@code PHASE2_REAL} = спин перезапроса (шаг SURFACE &lt; FEATURES
- *       не должен возникать), повтор после {@code PHASE1} = штатный переход в фазу 2.</li>
- *   <li><b>Порядок очереди</b>: {@link #onLeafStart} — при старте листа сколько грубых задач ещё ждёт
- *       в очереди и сколько из них накрывают этот лист (лист обогнал собственного предка).</li>
- *   <li><b>Цена реальных чанков в R</b>: {@link #timeReal} — время от вызова делегата до завершения фьючи
- *       (включая ожидание в пуле), для сравнения — время аналитики по detail.</li>
- * </ol>
- * После этапа 0 класс и его вызовы удалить.
- * <p>
- * ponytail: карта «секция -> последняя ветка» без вытеснения, лимит {@link #TRACK_CAP} записей (≈60 байт каждая),
- * дальше секции считаются в {@code untracked}. Счётчики общие на JVM (как гейты в {@link AeroThroughputLimits}).
- */
 public final class AeroHybridStats {
 
     public static final boolean ENABLED = Boolean.parseBoolean(System.getProperty("aeroworld.dhstats", "true"));
 
-    /** Чем ответил генератор на запрос секции. */
     public enum Branch { COARSE, PHASE1, PHASE2_REAL, REAL_FIRST, OUTSIDE_FEATURES, REAL_UNAVAILABLE }
 
-    /** Какое условие остановило регенерацию DH ({@code FullDataUpdatePropagatorV2.queueRegeneration}). */
     public enum RegenGate { NO_QUEUE, REGEN_OFF, COARSE_WAITING, PROCEED }
 
-    /** Результат {@code GeneratedFullDataSourceProvider.canQueueRetrievalNow}. */
     public enum QueueGate { OPEN, CHUNK_UPDATES_FULL, QUEUE_FULL, OTHER }
 
     private static final Logger LOG = LoggerFactory.getLogger("AeroWorld-HybridStats");
@@ -49,7 +29,7 @@ public final class AeroHybridStats {
 
     private static final ConcurrentHashMap<Long, Integer> LAST_BRANCH = new ConcurrentHashMap<>();
     private static final AtomicLongArray FIRST = new AtomicLongArray(B);
-    private static final AtomicLongArray REPEAT = new AtomicLongArray(B * B); // [prev * B + cur]
+    private static final AtomicLongArray REPEAT = new AtomicLongArray(B * B);
     private static final AtomicLong UNTRACKED = new AtomicLong();
 
     private static final AtomicLongArray ANALYTIC_CALLS = new AtomicLongArray(MAX_DETAIL);
@@ -67,7 +47,6 @@ public final class AeroHybridStats {
     private static final AtomicLong COARSE_WAITING_SUM = new AtomicLong();
     private static final AtomicInteger SAMPLES = new AtomicInteger();
 
-    /** Листья, ответ на которые был PHASE1 и повторного запроса ещё не было: ключ -> время (мс) первого ответа. */
     private static final ConcurrentHashMap<Long, Long> PHASE1_AT = new ConcurrentHashMap<>();
     private static final long STUCK_AFTER_MS = 60_000L;
     private static final int STUCK_SAMPLES = 5;
@@ -87,7 +66,6 @@ public final class AeroHybridStats {
 
     private AeroHybridStats() {}
 
-    /** Ключ секции: измерение (4 бита) | detail (4 бита) | x (28 бит) | z (28 бит); коллизии только за ±2^27 секций. */
     static long key(int dim, int detailLevel, int lodX, int lodZ) {
         return ((long) (dim & 0xF) << 60) | ((long) (detailLevel & 0xF) << 56)
                 | ((long) (lodX & 0xFFFFFFF) << 28) | (lodZ & 0xFFFFFFFL);
@@ -98,7 +76,6 @@ public final class AeroHybridStats {
     private static final AtomicInteger DIM_SEQ = new AtomicInteger();
     private static final ConcurrentHashMap<Integer, java.util.function.BiFunction<Integer, Integer, String>> PROBES = new ConcurrentHashMap<>();
 
-    /** Номер измерения для ключей статистики (до 15 измерений; лишние делят номер 15). */
     public static int dimIndex(String dimension) {
         return DIM_INDEX.computeIfAbsent(dimension, d -> {
             int i = Math.min(DIM_SEQ.getAndIncrement(), 15);
@@ -107,7 +84,6 @@ public final class AeroHybridStats {
         });
     }
 
-    /** Описание застрявшего листа для отчёта {@code [Stuck]}: (lodX, lodZ) -> строка; своё на каждое измерение. */
     public static void registerStuckProbe(int dim, java.util.function.BiFunction<Integer, Integer, String> probe) {
         PROBES.put(dim, probe);
     }
@@ -127,7 +103,6 @@ public final class AeroHybridStats {
         maybeReport();
     }
 
-    /** Вызов {@code tryQueueRegeneration} (до всех его внутренних проверок). */
     public static void onRegenTry() {
         if (!ENABLED) return;
         REGEN_TRY.incrementAndGet();
@@ -138,7 +113,6 @@ public final class AeroHybridStats {
         if (ENABLED) REGEN_GATE.incrementAndGet(gate.ordinal());
     }
 
-    /** Результат {@code canQueueRetrievalNow}: {@code waiting} ждущих задач при лимите {@code max} (-1 если неизвестно). */
     public static void onCanQueue(QueueGate gate, int waiting, int max) {
         if (!ENABLED) return;
         CAN_QUEUE.incrementAndGet(gate.ordinal());
@@ -150,21 +124,12 @@ public final class AeroHybridStats {
         maybeReport();
     }
 
-    /**
-     * Вход в {@code canQueueRetrievalNow}: {@code unsaved} несохранённых секций при лимите {@code max}. При {@code unsaved >= max}
-     * DH делает flush, но только если метод дошёл до этой проверки; на входе считаем верхнюю оценку таких случаев.
-     */
     public static void onUnsaved(int unsaved, int max) {
         if (!ENABLED) return;
         if (unsaved >= max) UNSAVED_AT_LIMIT.incrementAndGet();
         UNSAVED_MAX.accumulateAndGet(unsaved, Math::max);
     }
 
-    /**
-     * Счётчик «N chunks left» из DH считается как {@code estimate + queuedChunks}: {@code estimate} задаёт {@code LodQuadTree}
-     * (недостающие позиции или секции, помеченные на регенерацию), {@code queuedChunks} это чанки в ждущих задачах очереди.
-     * Пишет строку не чаще раза в 5 с, чтобы по логу было видно, на каком значении и из чего он застревает.
-     */
     public static void onRemaining(long estimate, int queuedChunks, int waiting, int inProgress) {
         if (!ENABLED) return;
         long now = System.currentTimeMillis();
@@ -181,7 +146,6 @@ public final class AeroHybridStats {
         ANALYTIC_NS.addAndGet(d, nanos);
     }
 
-    /** Оборачивает фьючу делегата реального chunk-gen; возвращает ту же фьючу (поведение DH не меняется). */
     public static CompletableFuture<Void> timeReal(CompletableFuture<Void> future) {
         if (!ENABLED) return future;
         long t0 = System.nanoTime();
@@ -197,7 +161,6 @@ public final class AeroHybridStats {
         return future;
     }
 
-    /** Старт листовой (detail 6) задачи очереди: {@code coarseWaiting} — ждущих грубее листа, {@code ancestorWaiting} — из них накрывающих лист. */
     public static void onLeafStart(int coarseWaiting, int ancestorWaiting, int sectionX, int sectionZ) {
         if (!ENABLED) return;
         LEAF_STARTS.incrementAndGet();
@@ -266,7 +229,6 @@ public final class AeroHybridStats {
                 (rt.totalMemory() - rt.freeMemory()) >> 20, rt.maxMemory() >> 20);
     }
 
-    /** Листья, оставшиеся в фазе 1 дольше {@link #STUCK_AFTER_MS}: сколько их и 5 самых старых с описанием от {@link #stuckProbe}. */
     private static void reportStuck(long nowMs) {
         int stuck = 0;
         long[] oldestKey = new long[STUCK_SAMPLES];
@@ -276,7 +238,6 @@ public final class AeroHybridStats {
             long at = e.getValue();
             if (nowMs - at < STUCK_AFTER_MS) continue;
             stuck++;
-            // вставка в короткий список самых старых (STUCK_SAMPLES мал, O(n*5) на отчёт раз в 30 с)
             int i = filled;
             if (filled < STUCK_SAMPLES) filled++;
             else if (at >= oldestAt[STUCK_SAMPLES - 1]) continue;
@@ -297,7 +258,6 @@ public final class AeroHybridStats {
         }
     }
 
-    /** Обратно к {@link #key}: 28 бит со знаком. */
     static int decodeCoord(long packed) {
         return ((int) (packed & 0xFFFFFFFL) << 4) >> 4;
     }
@@ -306,7 +266,6 @@ public final class AeroHybridStats {
         return total == 0 ? "0" : String.format(java.util.Locale.ROOT, "%.1f", 100.0 * part / total);
     }
 
-    // для self-check
     static int stuckCount(long nowMs) {
         int n = 0;
         for (long at : PHASE1_AT.values()) if (nowMs - at >= STUCK_AFTER_MS) n++;

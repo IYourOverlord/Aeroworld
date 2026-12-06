@@ -13,75 +13,47 @@ import org.example.aeroworld.AeroWorld;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * SavedData — хранит очередь структур, ожидающих спавна.
- *
- * <p>Каждая запись содержит:
- * <ul>
- *   <li>{@code pos}           — XZ-центр острова (Y=0, реальный Y ищется в момент спавна)</li>
- *   <li>{@code id}            — ResourceLocation структуры в PhysicalStructures</li>
- *   <li>{@code attempts}      — счётчик попыток</li>
- *   <li>{@code nextRetryTick} — game-tick, начиная с которого разрешена следующая попытка</li>
- * </ul>
- *
- * <p>Backoff экспоненциальный: 60 → 120 → 240 → 480 → 960 → 1200 тиков (= 1 минута max).
- * После {@link Entry#MAX_ATTEMPTS} попыток запись удаляется с ERROR-логом.
- */
 public class PendingStructureData extends SavedData {
 
     public static final String DATA_NAME = AeroWorld.MOD_ID + "_pending_structures";
 
-    // ── Entry ─────────────────────────────────────────────────────────────────
 
     public record Entry(BlockPos pos, ResourceLocation id, int attempts, long nextRetryTick) {
 
-        /** Максимум попыток до капитуляции. */
         public static final int MAX_ATTEMPTS     = 10;
-        /** Базовая задержка (тики). Удваивается при каждой неудаче. */
         public static final int BASE_DELAY_TICKS = 20;
-        /** Потолок задержки — 10 секунд. */
         public static final int MAX_DELAY_TICKS  = 200;
 
-        /** Создать новую запись (попытка 0, готова немедленно). */
         public Entry(BlockPos pos, ResourceLocation id) {
             this(pos, id, 0, 0L);
         }
 
-        /**
-         * Вернуть обновлённую копию с увеличенным счётчиком и следующим допустимым тиком.
-         * @param currentTick значение {@code level.getGameTime()} в момент неудачи.
-         */
         public Entry withNextRetry(long currentTick) {
             int next  = attempts + 1;
             int delay = Math.min(BASE_DELAY_TICKS << next, MAX_DELAY_TICKS);
             return new Entry(pos, id, next, currentTick + delay);
         }
 
-        /** Готова ли запись к следующей попытке? */
         public boolean isReadyToRetry(long currentTick) {
             return currentTick >= nextRetryTick;
         }
 
-        /** Исчерпан ли лимит попыток? */
         public boolean isExhausted() {
             return attempts >= MAX_ATTEMPTS;
         }
     }
 
-    // ── Fields ────────────────────────────────────────────────────────────────
 
     private final List<Entry> pending = new ArrayList<>();
 
     private PendingStructureData() {}
 
-    // ── Factory ───────────────────────────────────────────────────────────────
 
     private static PendingStructureData load(CompoundTag tag, HolderLookup.Provider provider) {
         PendingStructureData data = new PendingStructureData();
         ListTag list = tag.getList("entries", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
             CompoundTag e = list.getCompound(i);
-            // Y хранится как 0 — реальный Y вычисляется в ProximityTriggerHandler
             BlockPos pos = new BlockPos(e.getInt("x"), 0, e.getInt("z"));
             ResourceLocation id = ResourceLocation.tryParse(e.getString("id"));
             if (id == null) continue;
@@ -98,7 +70,6 @@ public class PendingStructureData extends SavedData {
                 DATA_NAME);
     }
 
-    // ── Persistence ───────────────────────────────────────────────────────────
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
@@ -106,7 +77,6 @@ public class PendingStructureData extends SavedData {
         for (Entry e : pending) {
             CompoundTag c = new CompoundTag();
             c.putInt("x",           e.pos().getX());
-            // Y не сохраняем — всегда 0, реальный ищем в момент спавна
             c.putInt("z",           e.pos().getZ());
             c.putString("id",       e.id().toString());
             c.putInt("attempts",    e.attempts());
@@ -117,13 +87,7 @@ public class PendingStructureData extends SavedData {
         return tag;
     }
 
-    // ── API ───────────────────────────────────────────────────────────────────
 
-    /**
-     * Добавить запись с дедупликацией по XZ + id.
-     * Y намеренно не сравнивается: разные worldgen-потоки могут дать чуть разный surfaceY,
-     * но это один и тот же остров.
-     */
     public void addEntry(BlockPos pos, ResourceLocation id) {
         for (Entry e : pending) {
             if (e.id().equals(id)
@@ -136,10 +100,6 @@ public class PendingStructureData extends SavedData {
         setDirty();
     }
 
-    /**
-     * Заменить запись обновлённой версией (например с новым счётчиком и nextRetryTick).
-     * Если запись не найдена — добавляет как новую.
-     */
     public void replaceEntry(Entry old, Entry updated) {
         int idx = pending.indexOf(old);
         if (idx >= 0) {

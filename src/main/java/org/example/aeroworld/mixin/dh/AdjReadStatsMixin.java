@@ -14,19 +14,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Этап 5, только измерение: цена чтений соседних секций {@code getAdjForDirection} (поток Render Loader).
- * {@code @Redirect} на {@code repo.getAdjByPosAndDirection} меряет сам запрос и «строки нет» (null) и запоминает начало
- * в потоке; {@code @Inject RETURN} берёт общее время метода (запрос + закрытие DTO + декодирование) и пишет в
- * {@link AeroAdjReadStats} (строка {@code AdjRead:} в логе). Поведение DH не меняется. Включается плагином только при
- * {@code -Daeroworld.dhPoolStats=true}. {@code require = 0}: каждая инъекция при первом срабатывании пишет свою строку
- * {@code AdjRead hook ... active}; нет строки значит имена методов не совпали (DH 3.3.3 против 3.3.2).
- */
 @Mixin(targets = "com.seibel.distanthorizons.core.file.fullDatafile.V2.FullDataSourceProviderV2", remap = false)
 public class AdjReadStatsMixin {
 
     private static final Logger AERO_LOGGER = LoggerFactory.getLogger("AeroWorld/AdjRead");
-    /** Состояние чтения текущего потока: {valid, startNs, repoNs, noRow}. Рекурсии getAdjForDirection в самом себе нет. */
     private static final ThreadLocal<long[]> AERO_STATE = ThreadLocal.withInitial(() -> new long[4]);
 
     @Redirect(method = "getAdjForDirection", at = @At(value = "INVOKE",
@@ -46,7 +37,7 @@ public class AdjReadStatsMixin {
     private void aeroworld$adjReturn(long pos, EDhDirection direction, CallbackInfoReturnable<FullDataSourceV2> cir) {
         if (AeroAdjReadStats.firstHit(1)) AERO_LOGGER.info("[AeroWorld DH SeedGen] AdjRead hook return active");
         long[] st = AERO_STATE.get();
-        if (st[0] == 0) return; // метод вышел до запроса (shutdown)
+        if (st[0] == 0) return;
         st[0] = 0;
         AeroAdjReadStats.record(DhSectionPos.getDetailLevel(pos), direction.ordinal() - 2, pos,
                 System.nanoTime() - st[1], st[2], st[3] != 0);

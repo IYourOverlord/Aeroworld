@@ -8,10 +8,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Расширяет допустимый бэклог задач генерации в очереди WorldGenerationQueue,
- * предотвращая ложные срабатывания isGeneratorBusy при аналитическом SeedGen.
- */
 @Mixin(targets = "com.seibel.distanthorizons.core.generation.queues.WorldGenerationQueue", remap = false)
 public class GeneratorBusyMixin {
 

@@ -8,17 +8,6 @@ import net.neoforged.bus.api.SubscribeEvent;
 import org.exampl.physical_structures.api.event.PhysicalStructurePlacedEvent;
 import org.example.aeroworld.AeroWorld;
 
-/**
- * Слушатель события успешного размещения физической структуры.
- *
- * <p>Регистрируется в конструкторе {@link AeroWorld}:</p>
- * <pre>{@code
- * NeoForge.EVENT_BUS.register(AeroStructureListener.class);
- * }</pre>
- *
- * <p>Срабатывает после того как Sable собрал sub-level — т.е. структура
- * уже физически существует в мире и готова к взаимодействию.</p>
- */
 public final class AeroStructureListener {
 
     @SubscribeEvent
@@ -27,19 +16,14 @@ public final class AeroStructureListener {
         BlockPos    origin = event.origin();
 
 
-        // Звуковой эффект появления структуры
         level.playSound(
-                null,                        // null = слышат все игроки в радиусе
+                null,
                 origin,
                 SoundEvents.ANVIL_LAND,
                 SoundSource.BLOCKS,
-                1.5f,                        // громкость
-                0.6f                         // pitch (низкий — тяжёлый металл)
+                1.5f,
+                0.6f
         );
 
-        // Здесь можно добавить:
-        //   • партиклы через level.sendParticles(...)
-        //   • запись в статистику
-        //   • отправку пакета клиенту для кастомного эффекта
     }
 }

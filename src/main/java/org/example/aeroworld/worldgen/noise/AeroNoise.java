@@ -2,41 +2,26 @@ package org.example.aeroworld.worldgen.noise;
 
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Lightweight OpenSimplex2-style noise used for terrain generation.
- * Adapted for use without external libraries.
- */
 public class AeroNoise {
 
     private final long seed;
     private final int[] perm;
 
-    // 16 градиентных векторов (12 стандартных + 4 повтора для степени двойки).
-    // Позволяет заменить дорогой `% 12` (целочисленное деление) на
-    // бесплатную битовую маску `& 15`. Статистически равнозначно стандартному
-    // Perlin — именно так сделано во всех ванильных реализациях.
     private static final int[] GRAD3 = {
             1,1,0,  -1,1,0,  1,-1,0,  -1,-1,0,
             1,0,1,  -1,0,1,  1,0,-1,  -1,0,-1,
             0,1,1,  0,-1,1,  0,1,-1,  0,-1,-1,
-            1,1,0,  -1,1,0,  0,-1,1,  0,-1,-1   // 4 повтора — закрывают до 16
+            1,1,0,  -1,1,0,  0,-1,1,  0,-1,-1
     };
-    // & 15 всегда даёт 0..15, никогда не отрицательное — ветка if убрана.
     private static final int GRAD_COUNT_MASK = 15;
 
-    // Кэш нормировочных коэффициентов fbm: key = (octaves, persistence) → 1.0 / maxVal.
-    // maxVal — сумма геометрической прогрессии, константа при фиксированных параметрах.
-    // ConcurrentHashMap безопасен при параллельной генерации чанков (C2ME / vanilla).
-    // На практике в проекте ~5 уникальных комбинаций, поэтому кэш крошечный.
     private static final ConcurrentHashMap<Long, Double> FBM_INV_MAX =
             new ConcurrentHashMap<>();
 
-    /** Формирует ключ кэша из octaves и persistence без коллизий. */
     private static long fbmKey(int octaves, double persistence) {
         return ((long) octaves << 32) | (Double.doubleToRawLongBits(persistence) & 0xFFFFFFFFL);
     }
 
-    /** Возвращает 1.0 / maxVal, вычисляя и кэшируя при первом обращении. */
     private static double invMaxVal(int octaves, double persistence) {
         return FBM_INV_MAX.computeIfAbsent(fbmKey(octaves, persistence), k -> {
             double max = 0, amp = 1.0;
@@ -70,13 +55,10 @@ public class AeroNoise {
     }
 
     private double grad(int hash, double x, double y, double z) {
-        int idx = (hash & GRAD_COUNT_MASK) * 3; // битовая маска — без деления, без ветки
+        int idx = (hash & GRAD_COUNT_MASK) * 3;
         return GRAD3[idx] * x + GRAD3[idx + 1] * y + GRAD3[idx + 2] * z;
     }
 
-    /**
-     * Classic Perlin noise in 2D (z=0 slice).
-     */
     public double noise2D(double x, double y) {
         int X = (int) Math.floor(x); x -= X; X &= 255;
         int Y = (int) Math.floor(y); y -= Y; Y &= 255;
@@ -89,9 +71,6 @@ public class AeroNoise {
         );
     }
 
-    /**
-     * Classic Perlin noise in 3D.
-     */
     public double noise3D(double x, double y, double z) {
         int X = (int) Math.floor(x); x -= X; X &= 255;
         int Y = (int) Math.floor(y); y -= Y; Y &= 255;
@@ -108,12 +87,6 @@ public class AeroNoise {
         );
     }
 
-    /**
-     * Fractional Brownian Motion — layered octaves of noise.
-     * @param octaves    number of noise layers
-     * @param lacunarity frequency multiplier per octave
-     * @param persistence amplitude multiplier per octave
-     */
     public double fbm2D(double x, double y, int octaves, double lacunarity, double persistence) {
         double value = 0, amplitude = 1.0, frequency = 1.0;
         for (int i = 0; i < octaves; i++) {

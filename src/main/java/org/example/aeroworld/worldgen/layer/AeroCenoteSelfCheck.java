@@ -1,13 +1,7 @@
 package org.example.aeroworld.worldgen.layer;
 
-/**
- * Self-check для {@link AeroCenote}: {@code javac -d /tmp/cn AeroCenote.java AeroCenoteSelfCheck.java
- * && java -ea -cp /tmp/cn org.example.aeroworld.worldgen.layer.AeroCenoteSelfCheck} (MC не нужен).
- * Сверяет профиль колонки с прямой проверкой каждого блока и проверяет, что глина герметична.
- */
 public final class AeroCenoteSelfCheck {
 
-    /** 0 - камень, 1 - пустота, 2 - глина: блок считается напрямую по формуле шара. */
     private static int kind(AeroCenote c, int x, int y, int z) {
         int dx = x - c.cx(), dy = y - c.waterY(), dz = z - c.cz();
         int d2 = dx * dx + dz * dz, h = c.cutHeight(), r = c.radius();
@@ -39,7 +33,6 @@ public final class AeroCenoteSelfCheck {
             AeroCenote.Column side = c.column(100 + r - 1, -40);
             assert side.airHi() == c.waterY() + c.cutHeight() : "потолок на срезе, выше только поверхность";
             assert c.column(100 + r + 3, -40) == null : "вне оболочки";
-            // герметичность: у каждого блока пустоты на уровне воды и ниже все 6 соседей - пустота или глина
             for (int x = 100 - r; x <= 100 + r; x++) for (int z = -40 - r; z <= -40 + r; z++) for (int y = lo; y <= c.waterY(); y++) {
                 if (kind(c, x, y, z) != 1) continue;
                 int[][] n = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};

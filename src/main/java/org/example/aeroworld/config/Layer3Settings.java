@@ -3,14 +3,6 @@ package org.example.aeroworld.config;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-/**
- * Настройки Layer 3 — High Sky Islands (Y 1000–1100).
- * Форма: полые метеориты (50%) и сферические планеты с кольцами (50%).
- *
- * <p>Параметры метеорита/колец вынесены в {@link Layer3BodySettings} —
- * см. его javadoc за объяснением (лимит 16 полей в
- * {@code RecordCodecBuilder.Instance.group}).
- */
 public record Layer3Settings(
         double spawnChance,
         int    gridChunks,
@@ -55,7 +47,6 @@ public record Layer3Settings(
             throw new IllegalArgumentException("layer3: body.wallThicknessMax*2 must be < minRadius (иначе полость исчезает)");
     }
 
-    // ── Удобные проброс-геттеры (обратная совместимость вызывающего кода) ────
     public double wallThicknessMin()         { return body.wallThicknessMin(); }
     public double wallThicknessMax()         { return body.wallThicknessMax(); }
     public double craterThreshold()          { return body.craterThreshold(); }

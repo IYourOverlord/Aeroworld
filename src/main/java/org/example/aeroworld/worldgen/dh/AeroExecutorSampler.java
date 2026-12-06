@@ -13,11 +13,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * Диагностика (только измерение, включается вместе с {@link AeroPoolStats} флагом {@code -Daeroworld.dhPoolStats=true}):
- * раз в секунду снимает у общего пула DH, сколько задач выполняется и ждёт у пулов генерации, пропагатора, загрузки рендера,
- * IO и LOD Builder, и можно ли пулу генерации сейчас работать ({@code worldGenThreadsCanRun}). Итоги идут в строку {@code Pool}.
- */
 final class AeroExecutorSampler {
 
     private static final AtomicBoolean STARTED = new AtomicBoolean();
@@ -35,7 +30,6 @@ final class AeroExecutorSampler {
             try {
                 sample();
             } catch (Throwable ignored) {
-                // измерение не должно влиять на игру: пулы DH могут быть ещё не созданы или пересозданы
             }
         }, 1, 1, TimeUnit.SECONDS);
     }
@@ -44,7 +38,7 @@ final class AeroExecutorSampler {
         PriorityTaskPicker.Executor[] ex = {
                 ThreadPoolUtil.getWorldGenExecutor(), ThreadPoolUtil.getUpdatePropagatorExecutor(),
                 ThreadPoolUtil.getRenderLoadingExecutor(), ThreadPoolUtil.getFileHandlerExecutor(),
-                ThreadPoolUtil.getChunkToLodBuilderExecutor()}; // порядок как в AeroPoolStats.POOLS
+                ThreadPoolUtil.getChunkToLodBuilderExecutor()};
         int[] running = new int[ex.length];
         int[] queue = new int[ex.length];
         long[] completed = new long[ex.length];
@@ -62,7 +56,6 @@ final class AeroExecutorSampler {
         sampleServerHealth();
     }
 
-    /** Тики встроенного сервера, GC и загрузка CPU: показывают, что именно делает сервер «нездоровым» (причина паузы server-unhealthy). */
     private static void sampleServerHealth() {
         try {
             var server = net.minecraft.client.Minecraft.getInstance().getSingleplayerServer();
@@ -79,11 +72,9 @@ final class AeroExecutorSampler {
             }
             AeroPoolStats.sampleServer(server.getTickTimesNanos(), gcMs, gcCnt, proc, sys);
         } catch (Throwable ignored) {
-            // выделенный сервер без клиентского класса или другая версия MC: срез просто не пишется
         }
     }
 
-    /** Условия паузы генерации из {@code ThreadPoolUtil.worldGenThreadsCanRun} (DH 3.3.2), посчитанные заново только для диагностики. */
     private static void sampleReasons(boolean paused, int lodQueue) {
         double speed = 0;
         boolean camera = false, unhealthy = false;
@@ -91,13 +82,11 @@ final class AeroExecutorSampler {
             speed = ClientApi.INSTANCE.getAvgCameraSpeed();
             camera = Config.Common.WorldGenerator.pauseIfMovingQuickly.get() && speed > LodUtil.ROCKET_ELYTRA_SPEED_IN_BLOCKS_PER_SEC - 10.0;
         } catch (Throwable ignored) {
-            // клиентского API может не быть (выделенный сервер) или DH другой версии: причина просто не считается
         }
         try {
             unhealthy = Config.Common.WorldGenerator.limitIfServerUnhealthy.get()
                     && !SingletonInjector.INSTANCE.get(IMinecraftSharedWrapper.class).isServerThreadHealthy();
         } catch (Throwable ignored) {
-            // см. выше
         }
         AeroPoolStats.sampleReasons(paused, camera, lodQueue > 1000, unhealthy, speed, lodQueue);
     }

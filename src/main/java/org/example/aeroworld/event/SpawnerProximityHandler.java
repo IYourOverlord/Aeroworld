@@ -32,7 +32,6 @@ public final class SpawnerProximityHandler {
     @SubscribeEvent
     public void onLevelTick(LevelTickEvent.Post event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
-        // Заморозка тиков: gameTime стоит, "% TICK_INTERVAL == 0" мог бы срабатывать каждый тик.
         if (!level.tickRateManager().runsNormally()) return;
         if (!level.dimension().location().getNamespace().equals(AeroWorld.MOD_ID)) return;
         if (level.getGameTime() % TICK_INTERVAL != 0) return;
@@ -52,12 +51,11 @@ public final class SpawnerProximityHandler {
         int playerChunkX = player.chunkPosition().x;
         int playerChunkZ = player.chunkPosition().z;
 
-        // Предвычисляем SQ-порог — убираем sqrt из distanceTo
         final double TRIGGER_DISTANCE_SQ = TRIGGER_DISTANCE * TRIGGER_DISTANCE;
         final double px = player.getX(), py = player.getY(), pz = player.getZ();
 
         List<BlockPos> toTrigger = new ArrayList<>();
-        BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos(); // один объект на весь поиск
+        BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
 
         for (int dcx = -CHUNK_SEARCH_RADIUS; dcx <= CHUNK_SEARCH_RADIUS; dcx++) {
             for (int dcz = -CHUNK_SEARCH_RADIUS; dcz <= CHUNK_SEARCH_RADIUS; dcz++) {
@@ -73,8 +71,6 @@ public final class SpawnerProximityHandler {
                         int wx = baseX + lx;
                         int wz = baseZ + lz;
 
-                        // XZ-reject до Y-цикла — экономим все 200 Y-итераций,
-                        // если игрок слишком далеко по горизонтали
                         double dxz2 = (px - wx - 0.5) * (px - wx - 0.5)
                                     + (pz - wz - 0.5) * (pz - wz - 0.5);
                         if (dxz2 > TRIGGER_DISTANCE_SQ) continue;
@@ -85,7 +81,7 @@ public final class SpawnerProximityHandler {
 
                             double dy = py - wy - 0.5;
                             if (dxz2 + dy * dy <= TRIGGER_DISTANCE_SQ) {
-                                toTrigger.add(mpos.immutable()); // immutable() только для найденных
+                                toTrigger.add(mpos.immutable());
                             }
                         }
                     }

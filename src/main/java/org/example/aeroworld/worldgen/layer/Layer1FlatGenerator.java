@@ -4,12 +4,8 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 
-/**
- * Layer1FlatGenerator — обёртка над Layer1TerrainGenerator для сохранения обратной совместимости.
- */
 public class Layer1FlatGenerator {
 
-    // ── Границы слоя ──────────────────────────────────────────────────────────
     public static final int LAYER_MIN_Y  = Layer1TerrainGenerator.MIN_Y;
     public static final int LAYER_MAX_Y  = Layer1TerrainGenerator.MAX_Y;
 
@@ -34,7 +30,6 @@ public class Layer1FlatGenerator {
     }
 
     public void setVanillaSource(NoiseBasedChunkGenerator vanillaGenerator, RandomState randomState) {
-        // No-op: ванильный источник больше не используется для Layer 1
     }
 
     public int surfaceHeight(int wx, int wz) {

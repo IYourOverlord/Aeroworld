@@ -16,22 +16,12 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
 
-/**
- * Настраивает SQLite прагмы для БД DH после инициализации репозитория:
- * - cache_size = -262144 (256 МБ page cache)
- * - mmap_size  = 268435456 (256 МБ memory-mapped I/O)
- * - temp_store = MEMORY
- * - synchronous = NORMAL (или значение из AeroThroughputLimits.SQLITE_SYNC)
- *
- * Ускоряет запись/чтение LOD-данных при интенсивной аналитической генерации.
- */
 @Mixin(targets = "com.seibel.distanthorizons.core.sql.repo.AbstractDhRepo", remap = false)
 public abstract class SqliteTuningMixin {
 
     @Unique
     private static final Logger AERO_LOGGER = LoggerFactory.getLogger("AeroWorld-SqliteTuning");
 
-    // cache_size считается на КАЖДОЕ соединение (DH держит по соединению на поток), поэтому 32 МиБ, а не 256: иначе память умножается на число потоков
     @Unique
     private static final String CACHE_SIZE_KIB = "-32768";
 
@@ -44,8 +34,6 @@ public abstract class SqliteTuningMixin {
     @Unique
     private final java.util.concurrent.atomic.AtomicBoolean aeroworld$logged = new java.util.concurrent.atomic.AtomicBoolean();
 
-    // DH 3.4.0: getConnection() создаёт соединение на поток (computeIfAbsent) и сам ставит только synchronous из конфига;
-    // cache_size/mmap_size/temp_store/synchronous действуют на соединение, поэтому применяем их к каждому новому соединению.
     @Inject(method = "getConnection", at = @At("RETURN"), require = 0)
     private void aeroworld$tuneSqlite(CallbackInfoReturnable<Connection> cir) {
         Connection conn = cir.getReturnValue();
@@ -69,7 +57,6 @@ public abstract class SqliteTuningMixin {
                         parentName, oldSync, aeroworld$readSynchronous(stmt));
             }
         } catch (Throwable ignored) {
-            // Не ронять сервер при изменениях DH API — требование §3.9
         }
     }
 
@@ -91,7 +78,6 @@ public abstract class SqliteTuningMixin {
                 stmt.execute("PRAGMA wal_checkpoint(TRUNCATE)");
             }
         } catch (Throwable ignored) {
-            // Не ронять сервер при изменениях DH API — требование §3.9
         }
     }
 

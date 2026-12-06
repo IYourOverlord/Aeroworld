@@ -5,38 +5,24 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
 
 import java.util.List;
 
-/**
- * Результат валидации размещения структуры.
- *
- * <p>Содержит не только итоговое решение ({@link #accepted}), но и
- * диагностические данные для логирования и возможного смещения структуры.
- */
 public final class ValidationResult {
 
-    // ── Итог ─────────────────────────────────────────────────────────────────
     public final boolean accepted;
 
-    // ── Причина отклонения (только при accepted=false) ────────────────────────
     public final RejectionReason rejectionReason;
 
-    // ── Контекст ──────────────────────────────────────────────────────────────
     public final ResourceLocation structureId;
     public final StructureCategory category;
     public final BoundingBox bounds;
 
-    // ── Статистика сэмплирования ──────────────────────────────────────────────
     public final int supportedSamples;
     public final int totalSamples;
     public final double supportRatio;
     public final double requiredRatio;
 
-    // ── Диагностика: несупортированные точки (до 8 штук) ─────────────────────
     public final List<SupportSample> failingSamples;
 
-    // ── Специфика для SKY_FLOATING ────────────────────────────────────────────
-    /** Количество колонн с островами в радиусе 96 блоков */
     public final int nearbyIslandColumns;
-    /** Количество точек с коллизией с рельефом */
     public final int collisionSamples;
 
     private ValidationResult(boolean accepted, RejectionReason reason,
@@ -60,7 +46,6 @@ public final class ValidationResult {
         this.collisionSamples  = collisionSamples;
     }
 
-    // ── Фабрики ───────────────────────────────────────────────────────────────
 
     public static ValidationResult accepted(ResourceLocation id, StructureCategory category,
                                              BoundingBox bounds,
@@ -109,7 +94,6 @@ public final class ValidationResult {
                 id, StructureCategory.WATER, bounds, 0, 0, 0, 0, List.of(), 0, 0);
     }
 
-    // ── Вспомогательные ───────────────────────────────────────────────────────
 
     public boolean isAccepted() { return accepted; }
 
@@ -123,7 +107,6 @@ public final class ValidationResult {
                 rejectionReason, structureId, category, supportRatio, supportedSamples, totalSamples);
     }
 
-    // ── Причины отклонения ────────────────────────────────────────────────────
 
     public enum RejectionReason {
         NONE,

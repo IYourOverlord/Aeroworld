@@ -15,11 +15,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Заполнение "дыр" (StandInTerrain) в LOD данными родительских секций во время генерации.
- * При отсутствии детальных данных секции поднимается по иерархии родителей и растягивает
- * данные вниз через downsample, устраняя пустоты в 3D-рендере.
- */
 @Mixin(targets = "com.seibel.distanthorizons.core.render.QuadTree.LodRenderSection", remap = false)
 public class StandInTerrainMixin {
 
@@ -45,7 +40,6 @@ public class StandInTerrainMixin {
         long targetPos = (direction != null) ? DhSectionPos.getAdjacentPos(pos, direction) : pos;
         byte detailLevel = DhSectionPos.getDetailLevel(targetPos);
 
-        // Не пытаемся искать родителей выше корня
         if (detailLevel >= FullDataSourceProviderV2.ROOT_SECTION_DETAIL_LEVEL) {
             return;
         }
@@ -80,7 +74,6 @@ public class StandInTerrainMixin {
 
         FullDataSourceV2 validParent = validParentEntry.get();
         try {
-            // Собираем стек позиций от targetPos до currentParentPos
             long[] intermediatePositions = new long[steps];
             long walk = targetPos;
             for (int i = 0; i < steps; i++) {
@@ -88,7 +81,6 @@ public class StandInTerrainMixin {
                 walk = DhSectionPos.getParentPos(walk);
             }
 
-            // Каскадно даунсемплим от найденного родителя вниз до targetPos
             FullDataSourceV2 current = validParent;
             for (int i = steps - 1; i >= 0; i--) {
                 FullDataSourceV2 child = FullDataSourceV2.createEmpty(intermediatePositions[i]);
@@ -115,7 +107,6 @@ public class StandInTerrainMixin {
                 standIn.close();
             }
         } catch (Throwable ignored) {
-            // В случае любой ошибки оставляем исходный результат
         } finally {
             validParentEntry.release();
         }

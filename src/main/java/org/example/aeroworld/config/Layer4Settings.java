@@ -3,10 +3,6 @@ package org.example.aeroworld.config;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-/**
- * Настройки Layer 4 — Upper Sky Islands (Y 1900–2031).
- * Форма: медузы — купол + щупальца.
- */
 public record Layer4Settings(
         double spawnChance,
         int    gridChunks,

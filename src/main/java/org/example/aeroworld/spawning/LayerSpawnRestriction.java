@@ -9,10 +9,6 @@ import org.example.aeroworld.registry.AeroResourceKeys;
 import org.example.aeroworld.worldgen.layer.HighIslandGenerator;
 import org.example.aeroworld.worldgen.layer.UpperIslandGenerator;
 
-/**
- * Blocks ALL mob spawning on Layer 3 (Y 1000–1100) and Layer 4 (Y >= 1900)
- * inside the AeroWorld dimension.
- */
 @EventBusSubscriber(modid = AeroWorld.MOD_ID, bus = EventBusSubscriber.Bus.GAME)
 public class LayerSpawnRestriction {
 

@@ -1,13 +1,8 @@
 package org.example.aeroworld.worldgen.dh;
 
-/**
- * Self-check для {@link AeroPropStats}: подсчёт, доля повторов, потоки, обнуление окна, оборачивание задачи.
- * Запуск: {@code javac -d /tmp/pr AeroPropStats.java AeroPropStatsSelfCheck.java && java -ea -cp /tmp/pr org.example.aeroworld.worldgen.dh.AeroPropStatsSelfCheck}
- */
 public final class AeroPropStatsSelfCheck {
 
     public static void main(String[] args) {
-        // up: позиция 7 дважды (один повтор), позиция 8 один раз; down: позиция 7 один раз (виды не смешиваются)
         AeroPropStats.record(0, 3, 7L, 100_000_000L, 20_000_000L);
         AeroPropStats.record(0, 3, 7L, 300_000_000L, 40_000_000L);
         AeroPropStats.record(0, 4, 8L, 0L, 30_000_000L);
@@ -19,7 +14,6 @@ public final class AeroPropStatsSelfCheck {
         assert out.contains("|| down: n=1 (0.1/s) threads=0.0 avg 10.0 ms wait 0 ms repeat 0%") : out;
         assert AeroPropStats.drain(10.0) == null : "окно не обнулено";
 
-        // wrap: без позиции задача не оборачивается, с позицией записывается один раз
         Runnable plain = () -> { };
         assert AeroPropStats.wrap(0, plain) == plain;
         AeroPropStats.notePending(99L, 2);

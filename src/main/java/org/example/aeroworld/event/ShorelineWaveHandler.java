@@ -22,154 +22,39 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Симуляция наката и возврата волны на берег.
- *
- * Схема:
- *
- *   МОРЕ
- *     ↓
- *   [кольцо 0, LEVEL=0] → [кольцо 1, LEVEL=1] → ... → [кольцо 7, LEVEL=7]
- *   (только полукольцо в сторону суши, назад в море BFS не растёт)
- *                                                              ↓
- *                                                         HOLD_TICKS
- *                                                              ↓
- *   [кольцо 7 исчезает] → [кольцо 6 исчезает] → ... → [кольцо 0 исчезает]
- *                                                              ↓
- *                                                            МОРЕ
- *
- * Вместо того чтобы полагаться на ванильную жидкостную физику
- * (fluid tick), которая распространяется непредсказуемо, волна
- * генерируется вручную: BFS-кольца от точки берега, где кольцу N
- * присваивается LiquidBlock.LEVEL = min(N, 7) — это в точности
- * имитирует то, как выглядела бы естественно растёкшаяся вода от
- * source-блока (уровень падает на 1 с каждым блоком удаления).
- *
- * BFS растёт только в направлении суши (полукольцо), а не во все
- * стороны — иначе часть воды бесполезно расползается обратно
- * в открытое море.
- *
- * Кольца появляются последовательно (имитация наката), а исчезают
- * тоже последовательно, но в обратном порядке — сначала самое
- * дальнее (последним появившееся) кольцо, и так до кольца 0
- * (имитация возврата волны в море).
- *
- * Каждая волна полностью независима.
- */
 public final class ShorelineWaveHandler {
 
     private static final Logger LOGGER =
             LoggerFactory.getLogger(ShorelineWaveHandler.class);
 
-    // ========================================================================
-    // НАСТРОЙКИ
-    // ========================================================================
 
-    /**
-     * Размер ячейки при поиске стартовых точек.
-     */
     private static final int CELL = 4;
 
-    /**
-     * Радиус поиска волн вокруг игрока.
-     */
     private static final int SEARCH_RADIUS_CELLS = 10;
 
-    /**
-     * Как часто проверять появление новых волн.
-     *
-     * 10 тиков = примерно 0.5 секунды.
-     */
     private static final int TICK_INTERVAL = 10;
 
-    /**
-     * Цикл генерации волн для одной стартовой ячейки.
-     */
     private static final int CYCLE_TICKS = 100;
 
-    /**
-     * Максимальная глубина распространения волны в кольцах.
-     *
-     * Ровно 7 — это максимальный уровень (LiquidBlock.LEVEL) обычной
-     * текучей воды в ваниле, дальше вода физически не растекается.
-     * Кольцо i получает LEVEL = min(i, 7), поэтому i=0..7 даёт
-     * ровно диапазон уровней от source (0) до предельного flow (7).
-     */
     private static final int WAVE_DEPTH = 7;
 
-    /**
-     * Задержка между появлением соседних колец.
-     *
-     * Имитирует скорость натурального растекания воды —
-     * следующее кольцо появляется чуть позже предыдущего.
-     */
     private static final int STEP_DELAY_TICKS = 3;
 
-    /**
-     * Задержка между исчезновением соседних колец при возврате.
-     *
-     * Может отличаться от STEP_DELAY_TICKS, чтобы настроить
-     * скорость наката и скорость отката независимо.
-     */
     private static final int RETREAT_STEP_DELAY_TICKS = 3;
 
-    /**
-     * Сколько тиков волна стоит полностью растёкшейся
-     * перед тем, как начать исчезать.
-     */
     private static final int HOLD_TICKS = 40;
 
-    /**
-     * Ограничение по высоте.
-     */
     private static final int MIN_Y_FILTER = -10;
     private static final int MAX_Y_FILTER = 90;
 
-    // ========================================================================
-    // ВОДА
-    // ========================================================================
 
-    /**
-     * Флаги установки блока.
-     *
-     * UPDATE_CLIENTS (2) — обязателен, иначе клиент не увидит блок.
-     * Без UPDATE_NEIGHBORS (1): мы САМИ вручную расставляем все
-     * уровни жидкости кольцами, поэтому ванильный fluid tick нам
-     * не нужен и даже вреден — он может начать самостоятельно
-     * пересчитывать наши уровни или порождать infinite-water между
-     * соседними source-блоками. Полностью исключаем ванильную
-     * жидкостную физику из процесса.
-     */
     private static final int PLACE_FLAGS = 2;
 
-    /**
-     * Флаги удаления — тоже без UPDATE_NEIGHBORS, чтобы не
-     * спровоцировать соседей пересчитать себя в момент зачистки.
-     */
     private static final int REMOVE_FLAGS = 2;
 
-    // ========================================================================
-    // ВНУТРЕННИЕ ОБЪЕКТЫ
-    // ========================================================================
 
-    /**
-     * ID следующей волны.
-     */
     private long nextWaveId = 1;
 
-    /**
-     * Один блок волны.
-     *
-     * level — уровень жидкости (0 = source, ..., 7 = предельный flow),
-     * присвоенный по номеру кольца, в котором этот блок находится.
-     *
-     * placementTime — момент появления (кольца появляются
-     * последовательно, имитируя растекание).
-     *
-     * removalTime — момент исчезновения ЭТОГО конкретного блока.
-     * Кольца отматываются назад: дальнее кольцо (последним
-     * появившееся) исчезает первым, кольцо 0 — последним.
-     */
     private record WaveBlock(
             BlockPos pos,
             int level,
@@ -178,15 +63,6 @@ public final class ShorelineWaveHandler {
     ) {
     }
 
-    /**
-     * Полностью сформированная волна.
-     *
-     * blocks — все блоки всех колец с их индивидуальным уровнем
-     * жидкости, временем появления и временем исчезновения.
-     *
-     * endTime — момент, когда волна считается полностью завершённой
-     * (после исчезновения последнего, самого первого кольца).
-     */
     private record Wave(
             long id,
             ServerLevel level,
@@ -200,23 +76,11 @@ public final class ShorelineWaveHandler {
     ) {
     }
 
-    /**
-     * Активные волны.
-     */
     private final Deque<Wave> activeWaves = new ArrayDeque<>();
 
-    /**
-     * Владельцы установленных водных блоков.
-     *
-     * Разделена по ServerLevel, чтобы одинаковый BlockPos
-     * в разных измерениях не конфликтовал.
-     */
     private final Map<ServerLevel, Map<BlockPos, Long>> ownedWaterBlocks =
             new HashMap<>();
 
-    // ========================================================================
-    // TICK
-    // ========================================================================
 
     @SubscribeEvent
     public void onLevelTick(LevelTickEvent.Post event) {
@@ -225,13 +89,10 @@ public final class ShorelineWaveHandler {
             return;
         }
 
-        // Тики заморожены (/tick freeze, /aeroworld genopt on): gameTime стоит, и без этой
-        // проверки processWaves и spawnNear шли бы на каждом тике.
         if (!level.tickRateManager().runsNormally()) {
             return;
         }
 
-        // Работаем только в AeroWorld.
         if (!level.dimensionTypeRegistration()
                 .unwrapKey()
                 .map(key ->
@@ -244,10 +105,8 @@ public final class ShorelineWaveHandler {
 
         long gameTime = level.getGameTime();
 
-        // Сначала обрабатываем существующие волны.
         processWaves(level, gameTime);
 
-        // Затем ищем новые.
         if (gameTime % TICK_INTERVAL != 0) {
             return;
         }
@@ -262,9 +121,6 @@ public final class ShorelineWaveHandler {
         }
     }
 
-    // ========================================================================
-    // ОБРАБОТКА ВОЛН
-    // ========================================================================
 
     private void processWaves(
             ServerLevel level,
@@ -316,11 +172,6 @@ public final class ShorelineWaveHandler {
         }
     }
 
-    /**
-     * Финальная зачистка bounding box волны при завершении —
-     * страховка на случай, если покольцевое удаление почему-то
-     * не убрало какой-то блок.
-     */
     private void spongeCleanup(
             Wave wave,
             ServerLevel level
@@ -351,14 +202,6 @@ public final class ShorelineWaveHandler {
         }
     }
 
-    /**
-     * Обработка одной волны: каждый блок появляется и исчезает
-     * в свой собственный момент времени (см. WaveBlock).
-     *
-     * Накат: кольцо 0 → кольцо 1 → ... → кольцо 7 (появление).
-     * Возврат: кольцо 7 → кольцо 6 → ... → кольцо 0 (исчезновение),
-     * то есть строго в обратном порядке относительно появления.
-     */
     private void processSingleWave(
             Wave wave,
             ServerLevel level,
@@ -367,15 +210,6 @@ public final class ShorelineWaveHandler {
 
         for (WaveBlock block : wave.blocks()) {
 
-            /*
-             * ВОЗВРАТ приоритетнее НАКАТА: если для блока уже
-             * наступило время исчезновения — снимаем его, даже
-             * если по каким-то причинам он не был вовремя
-             * поставлен на накате.
-             *
-             * <= вместо == делает механику устойчивой к пропуску
-             * тика.
-             */
             if (block.removalTime() <= gameTime) {
 
                 removeWaveBlock(wave, block, level);
@@ -395,9 +229,6 @@ public final class ShorelineWaveHandler {
         }
     }
 
-    // ========================================================================
-    // УСТАНОВКА ВОДЫ
-    // ========================================================================
 
     private void placeWaveBlock(
             Wave wave,
@@ -411,9 +242,6 @@ public final class ShorelineWaveHandler {
             return;
         }
 
-        /*
-         * Не перехватываем блок, уже принадлежащий другой активной волне.
-         */
         Map<BlockPos, Long> existingOwnership =
                 ownedWaterBlocks.get(level);
 
@@ -428,9 +256,6 @@ public final class ShorelineWaveHandler {
             }
         }
 
-        /*
-         * Ставим только в воздух.
-         */
         if (!level.getBlockState(pos).isAir()) {
             return;
         }
@@ -448,16 +273,10 @@ public final class ShorelineWaveHandler {
                 PLACE_FLAGS
         );
 
-        /*
-         * Проверяем, что блок действительно появился.
-         */
         if (!level.getBlockState(pos).is(Blocks.WATER)) {
             return;
         }
 
-        /*
-         * Регистрируем владельца только после фактической установки.
-         */
         ownedWaterBlocks
                 .computeIfAbsent(
                         level,
@@ -469,9 +288,6 @@ public final class ShorelineWaveHandler {
                 );
     }
 
-    // ========================================================================
-    // УДАЛЕНИЕ ВОДЫ
-    // ========================================================================
 
     private void removeWaveBlock(
             Wave wave,
@@ -490,10 +306,6 @@ public final class ShorelineWaveHandler {
 
         Long owner = ownership.get(pos);
 
-        /*
-         * Эта вода уже принадлежит другой волне
-         * или вообще не была поставлена этой волной.
-         */
         if (owner == null || owner != wave.id()) {
             return;
         }
@@ -505,9 +317,6 @@ public final class ShorelineWaveHandler {
         BlockState current =
                 level.getBlockState(pos);
 
-        /*
-         * Не уничтожаем посторонний блок.
-         */
         if (!current.is(Blocks.WATER)) {
 
             ownership.remove(pos);
@@ -524,9 +333,6 @@ public final class ShorelineWaveHandler {
         ownership.remove(pos);
     }
 
-    // ========================================================================
-    // ПРОВЕРКА ВЛАДЕЛЬЦА
-    // ========================================================================
 
     private boolean isOwnedByWave(
             ServerLevel level,
@@ -547,12 +353,6 @@ public final class ShorelineWaveHandler {
             return false;
         }
 
-        /*
-         * Карта владения могла устареть: блок мог исчезнуть
-         * не через наш код (сосед снёс воду, чанк перезагрузился,
-         * взрыв и т.д.). Если это так — считаем позицию свободной,
-         * чтобы НАКАТ переставил блок заново.
-         */
         if (!level.getBlockState(pos).is(Blocks.WATER)) {
 
             ownership.remove(pos);
@@ -563,9 +363,6 @@ public final class ShorelineWaveHandler {
         return true;
     }
 
-    // ========================================================================
-    // ПОИСК НОВЫХ ВОЛН
-    // ========================================================================
 
     private void spawnNear(
             ServerLevel level,
@@ -672,9 +469,6 @@ public final class ShorelineWaveHandler {
                                 wz
                         );
 
-                /*
-                 * Источник должен быть водой.
-                 */
                 if (!level.getBlockState(waterPos)
                         .is(Blocks.WATER)) {
                     continue;
@@ -683,19 +477,11 @@ public final class ShorelineWaveHandler {
                 BlockPos aboveWater =
                         waterPos.above();
 
-                /*
-                 * Над водой должен быть воздух.
-                 */
                 if (!level.getBlockState(aboveWater)
                         .isAir()) {
                     continue;
                 }
 
-                /*
-                 * Рядом должна быть суша — и нам нужно конкретное
-                 * направление, чтобы построить полукольцо именно
-                 * туда, а не во все стороны.
-                 */
                 ShoreDirection shoreDirection =
                         findShoreDirection(
                                 level,
@@ -706,10 +492,6 @@ public final class ShorelineWaveHandler {
                     continue;
                 }
 
-                /*
-                 * Не запускаем новую волну,
-                 * если в этой точке уже идёт волна.
-                 */
                 if (hasNearbyActiveWave(
                         level,
                         aboveWater
@@ -733,9 +515,6 @@ public final class ShorelineWaveHandler {
         }
     }
 
-    // ========================================================================
-    // ЗАЩИТА ОТ НАЛОЖЕНИЯ ОДНОЙ И ТОЙ ЖЕ ВОЛНЫ
-    // ========================================================================
 
     private boolean hasNearbyActiveWave(
             ServerLevel level,
@@ -763,34 +542,10 @@ public final class ShorelineWaveHandler {
         return false;
     }
 
-    // ========================================================================
-    // СОЗДАНИЕ ВОЛНЫ
-    // ========================================================================
 
-    /**
-     * Направление к суше как (dx, dz) — не обязательно единичный
-     * вектор по каждой оси, но хотя бы одна из компонент ненулевая.
-     */
     private record ShoreDirection(int dx, int dz) {
     }
 
-    /**
-     * Создаёт волну через ручной BFS-полукольца от точки берега,
-     * растущий только в направлении суши.
-     *
-     * Кольцо 0 (сама startAbove) получает LEVEL=0 (source). Каждое
-     * следующее кольцо получает LEVEL на 1 больше (до потолка
-     * WAVE_DEPTH=7). BFS отбрасывает любую соседнюю клетку, чей
-     * сдвиг от стартовой точки имеет отрицательное скалярное
-     * произведение с shoreDirection — то есть клетки "позади"
-     * стартовой точки (в сторону открытого моря) в кольца не
-     * попадают. Получается полукольцо, растущее строго в сторону
-     * берега, а не полное кольцо во все стороны.
-     *
-     * Каждый блок получает свой removalTime: кольца исчезают в
-     * обратном порядке относительно появления — сначала кольцо 7
-     * (самое дальнее/последнее появившееся), в конце — кольцо 0.
-     */
     private Wave createWave(
             ServerLevel level,
             BlockPos startAbove,
@@ -819,7 +574,6 @@ public final class ShorelineWaveHandler {
         List<List<BlockPos>> rawRings =
                 new ArrayList<>();
 
-        // Кольцо 0 — сама стартовая точка (всегда над водой, LEVEL=0).
         rawRings.add(
                 List.of(startAbove.immutable())
         );
@@ -858,14 +612,6 @@ public final class ShorelineWaveHandler {
                         int nz =
                                 currentPos.getZ() + dz;
 
-                        /*
-                         * Полукольцо: отбрасываем точки, ушедшие
-                         * "назад" относительно направления к суше.
-                         * Скалярное произведение вектора от старта
-                         * до кандидата с shoreDirection должно быть
-                         * неотрицательным — иначе это движение
-                         * обратно в открытое море.
-                         */
                         int offsetX = nx - startX;
                         int offsetZ = nz - startZ;
 
@@ -896,9 +642,6 @@ public final class ShorelineWaveHandler {
                             continue;
                         }
 
-                        /*
-                         * Не перепрыгиваем через резкий перепад высоты.
-                         */
                         if (Math.abs(topY - shoreY) > 1) {
                             continue;
                         }
@@ -906,12 +649,6 @@ public final class ShorelineWaveHandler {
                         BlockPos ground =
                                 new BlockPos(nx, topY, nz);
 
-                        /*
-                         * Клетка годится, если под ней либо вода
-                         * (продолжение моря в сторону берега —
-                         * например, диагональный подступ), либо
-                         * сухая суша (сам берег).
-                         */
                         boolean isWaterGround =
                                 level.getBlockState(ground)
                                         .is(Blocks.WATER);
@@ -948,24 +685,13 @@ public final class ShorelineWaveHandler {
 
         int ringCount = rawRings.size();
 
-        /*
-         * Появление: кольцо i в gameTime + i * STEP_DELAY_TICKS.
-         */
         long lastPlacementTime =
                 gameTime
                         + (long) (ringCount - 1) * STEP_DELAY_TICKS;
 
-        /*
-         * Начало возврата — после удержания на пике.
-         */
         long retreatStartTime =
                 lastPlacementTime + HOLD_TICKS;
 
-        /*
-         * Возврат идёт в обратном порядке: кольцо (ringCount-1)
-         * исчезает первым (в retreatStartTime), кольцо 0 —
-         * последним.
-         */
         List<WaveBlock> blocks =
                 new ArrayList<>();
 
@@ -976,10 +702,6 @@ public final class ShorelineWaveHandler {
 
         for (int i = 0; i < ringCount; i++) {
 
-            /*
-             * Кольцо i получает LEVEL = min(i, 7) — 0 для source,
-             * дальше растущий уровень вплоть до предельного 7.
-             */
             int fluidLevel =
                     Math.min(i, 7);
 
@@ -987,12 +709,6 @@ public final class ShorelineWaveHandler {
                     gameTime
                             + (long) i * STEP_DELAY_TICKS;
 
-            /*
-             * Индекс "с конца": для последнего кольца (i = ringCount-1)
-             * это 0 — оно исчезает первым, сразу в retreatStartTime.
-             * Для кольца 0 индекс с конца максимален — оно исчезает
-             * последним.
-             */
             int indexFromEnd =
                     (ringCount - 1) - i;
 
@@ -1018,10 +734,6 @@ public final class ShorelineWaveHandler {
             }
         }
 
-        /*
-         * Волна считается завершённой, когда исчезло последнее
-         * (нулевое) кольцо.
-         */
         long endTime =
                 retreatStartTime
                         + (long) (ringCount - 1) * RETREAT_STEP_DELAY_TICKS;
@@ -1052,14 +764,7 @@ public final class ShorelineWaveHandler {
         );
     }
 
-    // ========================================================================
-    // ПРОВЕРКА БЕРЕГА
-    // ========================================================================
 
-    /**
-     * Ищет направление к ближайшему сухому соседу как (dx, dz).
-     * Возвращает null, если рядом сухой земли нет.
-     */
     private ShoreDirection findShoreDirection(
             ServerLevel level,
             BlockPos waterPos
@@ -1115,9 +820,6 @@ public final class ShorelineWaveHandler {
         ).isAir();
     }
 
-    // ========================================================================
-    // ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ
-    // ========================================================================
 
     private static long packXZ(
             int x,

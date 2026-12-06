@@ -2,11 +2,6 @@ package org.example.aeroworld.worldgen.cache;
 
 import org.example.aeroworld.worldgen.layer.Layer1TerrainGenerator;
 
-/**
- * Потокобезопасный (ThreadLocal) кэш колонок высот и пещер Layer 1 для одного чанка.
- * Устраняет многократный пересчёт 27 октав шума на колонку при последовательных
- * вызовах fillTerrain -> decorateCaveCeiling -> decorateCaveFloor -> buildSurface.
- */
 public final class Layer1ColumnCache {
 
     private int chunkX = Integer.MIN_VALUE;
@@ -15,15 +10,11 @@ public final class Layer1ColumnCache {
     public final short[] surfaceY = new short[256];
     public final short[] caveTop = new short[256];
     public final short[] caveBottom = new short[256];
-    /** Верхний воздушный блок lush-полости горы или {@link Layer1TerrainGenerator#LUSH_NONE}. */
     public final short[] lushAirTop = new short[256];
-    /** Верхний блок пола lush-полости (имеет смысл только при lushAirTop != LUSH_NONE). */
     public final short[] lushFloor = new short[256];
 
-    /** Колонка на плато по рельефу ({@link Layer1TerrainGenerator#getHeight(int, int, boolean[])}), не зависит от высоты. */
     public final boolean[] plateau = new boolean[256];
 
-    /** Профиль колонки сенота или null, если колонка вне сенота. */
     public final org.example.aeroworld.worldgen.layer.AeroCenote.Column[] cenote =
             new org.example.aeroworld.worldgen.layer.AeroCenote.Column[256];
 
@@ -64,8 +55,6 @@ public final class Layer1ColumnCache {
             }
         }
 
-        // Второй проход (нужны высоты всего чанка): полости гор. Минимум по колонке и её четырём соседям; соседи за
-        // границей чанка считаются прямо, но только для колонок, прошедших порог горы, и до первого соседа ниже порога.
         final int min = Layer1TerrainGenerator.LUSH_MIN_SURFACE;
         for (int lx = 0; lx < 16; lx++) {
             int wx = startX + lx;

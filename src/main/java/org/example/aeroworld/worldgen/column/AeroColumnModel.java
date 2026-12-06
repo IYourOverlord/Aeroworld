@@ -23,20 +23,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/**
- * Единое аналитическое ядро генерации вертикальных столбцов мира AeroWorld.
- *
- * Объединяет все 4 слоя:
- * <ul>
- *   <li>Layer 1: Y -64..300 (поверхность, пещера, океан)</li>
- *   <li>Layer 2: Y 400..500 (нижние острова)</li>
- *   <li>Layer 3: Y 1000..1100 (средние острова / метеориты / планеты)</li>
- *   <li>Layer 4: Y 1900..2031 (верхние острова / медузы)</li>
- * </ul>
- *
- * Используется как реализацией {@code ChunkGenerator.getBaseColumn/getBaseHeight},
- * так и оверрайдом Distant Horizons {@code AeroSeedWorldGenerator}.
- */
 public final class AeroColumnModel {
 
     private static final BlockState BS_STONE = Blocks.STONE.defaultBlockState();
@@ -47,35 +33,24 @@ public final class AeroColumnModel {
     private static final BlockState BS_MOSS_BLOCK = Blocks.MOSS_BLOCK.defaultBlockState();
     private static final BlockState BS_CLAY = Blocks.CLAY.defaultBlockState();
 
-    /**
-     * Замерзает ли вода на уровне моря в этом биоме так же, как у freeze_top_layer: ровно та же проверка климата, что у ванили
-     * ({@code Biome.coldEnoughToSnow}, учитывает и модификатор температуры frozen океана). Свет и рёбра воды не учитываются.
-     */
     private static boolean freezesAtSeaLevel(Holder<Biome> biome, int x, int z, int seaLevel) {
         if (biome == null) return false;
         try {
             return biome.value().coldEnoughToSnow(new BlockPos(x, seaLevel, z));
         } catch (RuntimeException e) {
-            return false; // биом ещё не привязан к реестру: остаёмся на проверке по имени
+            return false;
         }
     }
     private static final BlockState BS_KELP_PLANT = Blocks.KELP_PLANT.defaultBlockState();
     private static final BlockState BS_SEAGRASS = Blocks.SEAGRASS.defaultBlockState();
 
-    /** Толщина подповерхностного слоя под верхним блоком (как в реальной генерации). */
     private static final int SUBSURFACE_DEPTH = 3;
-    /** Запас по XZ для деформации края островов слоя 2 (LowerIslandGenerator.NOISE_DEFORM). */
     private static final double LAYER2_NOISE_MARGIN = 18.0;
-    /** Запас по XZ для края острова слоя 3 (шум деформации эллипсоида). */
     private static final double LAYER3_NOISE_MARGIN = 32.0;
-    /** Запас по XZ для купола слоя 4 (UpperIslandGenerator.CAP_NOISE_DEF). */
     private static final double LAYER4_NOISE_MARGIN = 8.0;
 
     private AeroColumnModel() {}
 
-    /**
-     * Непрерывный диапазон блоков по вертикали [bottomY..topY] с одинаковым материалом и биомом.
-     */
     public record Span(
             int bottomY,
             int topY,
@@ -92,10 +67,6 @@ public final class AeroColumnModel {
         }
     }
 
-    /**
-     * Аналитически вычисляет список span'ов для колонки (x, z) по всем 4 слоям.
-     * Возвращает отсортированный по возрастанию bottomY список непересекающихся span'ов.
-     */
     public static List<Span> buildSpans(
             int x, int z,
             int minY, int levelMax,
@@ -110,13 +81,6 @@ public final class AeroColumnModel {
                 upperIslands, aeroBiomeSource, sampleBiomes, null);
     }
 
-    /**
-     * Тот же расчёт, но с опциональным {@link Layer1ColumnCache}: если он инициализирован
-     * под чанк, содержащий (x, z), surfaceY/caveTop/caveBottom берутся из кэша вместо
-     * повторного вычисления ~25 октав шума в {@link Layer1TerrainGenerator#getHeight}
-     * на каждую колонку. Кэш не покрывает соседние колонки, запрашиваемые
-     * {@link AeroTreeCover#sampleLayer1} за границами чанка — там расчёт остаётся прямым.
-     */
     public static List<Span> buildSpans(
             int x, int z,
             int minY, int levelMax,
@@ -130,13 +94,11 @@ public final class AeroColumnModel {
     ) {
         List<Span> spans = new ArrayList<>(8);
 
-        // Биомы одной кварт-ячейки общие для её колонок; биом островов считается только там, где остров дал span.
         final AeroBiomeSource.ColumnBiomes biomes = sampleBiomes && aeroBiomeSource != null
                 ? aeroBiomeSource.columnBiomes(x, z) : AeroBiomeSource.ColumnBiomes.NONE;
         final String layer1BiomeName = biomes.layer1Name();
         final Holder<Biome> layer1BiomeHolder = biomes.layer1Holder();
 
-        // ── 1. Layer 1 (поверхность + океан + пещера) ─────────────────────────
         if (layer1Terrain != null && minY <= Layer1TerrainGenerator.MAX_Y) {
             int surfaceY;
             int seaLevel = Layer1TerrainGenerator.SEA_LEVEL;
@@ -184,7 +146,6 @@ public final class AeroColumnModel {
                 if (hasCave && caveBottom <= caveTop) {
                     int lowerTop = Math.min(caveBottom - 1, stoneTop);
                     if (lowerTop >= minY) {
-                        // Проверка Deep Dark для нижней части пещеры
                         String lowerBiome = layer1BiomeName;
                         Holder<Biome> lowerHolder = layer1BiomeHolder;
                         if (sampleBiomes && aeroBiomeSource != null && aeroBiomeSource.isDeepDark(x, z)) {
@@ -215,7 +176,6 @@ public final class AeroColumnModel {
                     addSurfaceColumn(spans, minY, stoneTop, BS_STONE, surface, surfaceInfo, layer1BiomeName, layer1BiomeHolder);
                 }
 
-                // Деревья Layer 1 на LOD
                 if (sampleBiomes && !plateau && !hasCenote && stoneTop == surfaceY && surfaceY >= seaLevel) {
                     AeroTreeCover.TreeSpans tree = AeroTreeCover.sampleLayer1(
                             layer1Terrain.getSeed(), x, z, surfaceY, layer1BiomeName, layer1Terrain);
@@ -244,18 +204,15 @@ public final class AeroColumnModel {
                 if (waterTop >= waterBottom) {
                     boolean frozen = surfaceInfo.isFrozenOcean();
 
-                    // Подводная растительность (kelp/seagrass)
                     int vegHeight = layer1Terrain.sampleKelpHeight(x, z, surfaceY, frozen);
                     int vegBottom = waterBottom;
                     int vegTop = Math.min(surfaceY + vegHeight, waterTop - 1);
                     if (vegHeight > 0 && vegTop >= vegBottom) {
                         BlockState vegBlock = vegHeight == 1 ? BS_SEAGRASS : BS_KELP_PLANT;
                         spans.add(new Span(vegBottom, vegTop, vegBlock, layer1BiomeName, layer1BiomeHolder));
-                        waterBottom = vegTop + 1; // вода начинается выше растительности
+                        waterBottom = vegTop + 1;
                     }
 
-                    // Лёд: frozen-биомы по имени (как Layer1TerrainGenerator) плюс заморозка воды, которую в реальных чанках делает
-                    // финальная фича minecraft:freeze_top_layer в холодных биомах. LOD её не запускает, поэтому там была вода.
                     boolean iceTop = frozen || freezesAtSeaLevel(layer1BiomeHolder, x, z, seaLevel);
                     if (iceTop && waterTop == seaLevel) {
                         if (waterTop > waterBottom) {
@@ -269,7 +226,6 @@ public final class AeroColumnModel {
             }
         }
 
-        // ── 2. Layer 2 (Y 400..500) ──────────────────────────────────────────
         if (lowerIslands != null && levelMax >= LowerIslandGenerator.LAYER_MIN_Y) {
             int chunkX = x >> 4, chunkZ = z >> 4;
             LongArrayList centres = lowerIslands.getCachedIslandCentresForChunk(chunkX, chunkZ);
@@ -280,9 +236,8 @@ public final class AeroColumnModel {
                 double reach = d.radius + LAYER2_NOISE_MARGIN;
                 if (dx * dx + dz * dz >= reach * reach) continue;
 
-                // Остров — перевёрнутый конус с плоским верхом: solid-диапазон колонки [bottom..d.topY].
                 int isBottom = lowerIslands.getDeformedBottomY(x, z, d);
-                if (isBottom > d.topY) continue; // колонка вне острова
+                if (isBottom > d.topY) continue;
                 int isTop = d.topY;
 
                 int bY = Math.max(isBottom, minY);
@@ -292,7 +247,6 @@ public final class AeroColumnModel {
                             ? new Layer1TerrainGenerator.SurfaceBlocks(BS_GRASS, BS_DIRT) : null;
                     addSurfaceColumn(spans, bY, tY, BS_STONE, grass, biomes.islandName(), biomes.islandHolder());
 
-                    // Деревья Layer 2 на LOD
                     if (sampleBiomes && isTop <= levelMax) {
                         AeroTreeCover.TreeSpans tree = lowerIslands.sampleTreeColumn(x, z, d, isTop);
                         if (tree != null) {
@@ -314,7 +268,6 @@ public final class AeroColumnModel {
                     }
                 }
             }
-            // Мосты между островами: вне радиусов островов, поэтому вне цикла выше.
             final int bridgeMinY = minY, bridgeMaxY = levelMax;
             lowerIslands.collectBridgeBlocks(x, z, centres, (wy, block) -> {
                 if (wy >= bridgeMinY && wy <= bridgeMaxY) {
@@ -323,7 +276,6 @@ public final class AeroColumnModel {
             });
         }
 
-        // ── 3. Layer 3 (Y 1000..1100) ────────────────────────────────────────
         if (highIslands != null && levelMax >= HighIslandGenerator.LAYER_MIN_Y) {
             int chunkX = x >> 4, chunkZ = z >> 4;
             LongArrayList centres = highIslands.getCachedIslandCentresForChunk(chunkX, chunkZ);
@@ -337,7 +289,6 @@ public final class AeroColumnModel {
                 int bodyTop = highIslands.getEllipsoidTopY(x, z, d);
                 int bodyBottom = highIslands.getEllipsoidBottomY(x, z, d);
 
-                // Кольца планеты лежат вне сферы ядра — семплим до отсечения колонок вне тела.
                 if (d.bodyType == BodyType.PLANET) {
                     int[] ring = highIslands.getRingYRange(x, z, d);
                     if (ring != null) {
@@ -348,11 +299,8 @@ public final class AeroColumnModel {
                         }
                     }
                 }
-                if (bodyTop < bodyBottom) continue; // колонка вне тела
+                if (bodyTop < bodyBottom) continue;
 
-                // Метеорит полый: дно [bodyBottom..cavityBottom-1] и свод [cavityTop+1..bodyTop].
-                // ponytail: свод рисуется сплошным (Worley-отверстия свода не воспроизводятся на LOD);
-                // апгрейд — вынести предикат отверстия из HighIslandGenerator.fillMeteorite.
                 int cavityBottom = Integer.MAX_VALUE, cavityTop = Integer.MIN_VALUE;
                 if (d.bodyType == BodyType.METEORITE) {
                     cavityBottom = highIslands.getMeteoriteCavityBottomY(x, z, d);
@@ -370,10 +318,6 @@ public final class AeroColumnModel {
                         spans.add(new Span(bY, tY, BS_STONE, biomes.islandName(), biomes.islandHolder()));
                     }
                 }
-                // Структуры Layer 3 на LOD: End City на планетах (6.3).
-                // Город стоит в 9×9-силуэте по центру планеты — такие колонки
-                // всегда лежат внутри тела, поэтому семплим после отсечения
-                // колонок вне эллипсоида; вне силуэта вернётся null.
                 AeroStructureCover.StructureColumn city = AeroStructureCover.sampleLayer3PlanetStructure(
                         x, z, d, highIslands);
                 if (city != null) {
@@ -387,7 +331,6 @@ public final class AeroColumnModel {
         }
 
 
-        // ── 4. Layer 4 (Y 1900..2031) ────────────────────────────────────────
         if (upperIslands != null && levelMax >= UpperIslandGenerator.LAYER_MIN_Y) {
             int chunkX = x >> 4, chunkZ = z >> 4;
             LongArrayList centres = upperIslands.getCachedIslandCentresForChunk(chunkX, chunkZ);
@@ -401,12 +344,11 @@ public final class AeroColumnModel {
                     int capBottom = upperIslands.getCapBottomY(x, z, d);
                     int bY = Math.max(capBottom, minY);
                     int tY = Math.min(capTop, levelMax);
-                    if (capTop >= capBottom && tY >= bY) { // иначе колонка вне купола
+                    if (capTop >= capBottom && tY >= bY) {
                         spans.add(new Span(bY, tY, BS_STONE, biomes.islandName(), biomes.islandHolder()));
                     }
                 }
 
-                // Щупальца свисают из-под купола и выходят за его радиус.
                 List<int[]> tentacles = upperIslands.getTentacleYRanges(x, z, d);
                 if (tentacles != null) {
                     for (int[] r : tentacles) {
@@ -423,13 +365,6 @@ public final class AeroColumnModel {
         return mergeSpans(spans);
     }
 
-    /**
-     * Колонка горы с lush-полостью (аналитический двойник {@code Layer1TerrainGenerator.decorateLushCavity}),
-     * снизу вверх: камень, пол (мох на сухом, глина и вода до уровня бассейна на затопленном), воздух с лианой
-     * под сводом, слой мха, камень, корка в 2 блока (верх поверхности и один под ним). Диапазон ограничен
-     * {@code [from..stoneTop]}; корка получает материал поверхности только когда {@code surface != null}
-     * (поверхность не обрезана верхом запрашиваемого диапазона). Трава, ковёр, азалии и кувшинки в LOD не входят.
-     */
     private static void addLushColumn(List<Span> spans, int from, int stoneTop, int surfaceY, int airTop, int floorY,
                                       int vineLen, @Nullable Layer1TerrainGenerator.SurfaceBlocks surface,
                                       @Nullable String biomeName, @Nullable Holder<Biome> biomeHolder) {
@@ -443,7 +378,6 @@ public final class AeroColumnModel {
             addClamped(spans, from, stoneTop, floorY, floorY, BS_MOSS_BLOCK, biomeName, biomeHolder);
         }
         if (vineLen > 0) {
-            // ponytail: один представительный блок лианы с ягодами на всю длину (в реальных чанках тело и кончик различаются)
             addClamped(spans, from, stoneTop, airTop - vineLen + 1, airTop, Layer1TerrainGenerator.BS_VINE_PLANT_BERRIES,
                     biomeName, biomeHolder);
         }
@@ -457,11 +391,6 @@ public final class AeroColumnModel {
         }
     }
 
-    /**
-     * Колонка сенота (аналитический двойник {@code Layer1TerrainGenerator.decorateCenote}), снизу вверх: камень, глина,
-     * вода до {@code waterY}, воздух (в LOD пропуск), глина потолка, камень с поверхностным слоем. Сталактиты в LOD не
-     * входят. В отверстии ({@code airHi == OPEN}) над водой ничего нет.
-     */
     private static void addCenoteColumn(List<Span> spans, int from, int stoneTop, AeroCenote.Column c,
                                         @Nullable Layer1TerrainGenerator.SurfaceBlocks surface,
                                         @Nullable Layer1TerrainGenerator.BiomeSurfaceInfo info,
@@ -475,7 +404,6 @@ public final class AeroColumnModel {
         if (stoneTop >= bottom) addSurfaceColumn(spans, bottom, stoneTop, BS_STONE, surface, info, biomeName, biomeHolder);
     }
 
-    /** Добавляет span [lo..hi], обрезанный до [from..top]; пустой диапазон пропускает. */
     private static void addClamped(List<Span> spans, int from, int top, int lo, int hi, BlockState state,
                                    @Nullable String biomeName, @Nullable Holder<Biome> biomeHolder) {
         int b = Math.max(lo, from);
@@ -483,12 +411,6 @@ public final class AeroColumnModel {
         if (t >= b) spans.add(new Span(b, t, state, biomeName, biomeHolder));
     }
 
-    /**
-     * Добавляет вертикальный сегмент [bottom..top] с поверхностным покрытием: верхний блок
-     * {@code surface.top()} и подповерхностный слой под ним (3 блока по умолчанию,
-     * 15 для бэдлендов с elevation bands, 8 для stony/karst с прожилками),
-     * ниже основной материал. При {@code surface == null} добавляется сплошной сегмент.
-     */
     private static void addSurfaceColumn(List<Span> spans, int bottom, int top, BlockState base,
                                          @Nullable Layer1TerrainGenerator.SurfaceBlocks surface,
                                          @Nullable String biomeName, @Nullable Holder<Biome> biomeHolder) {
@@ -513,18 +435,12 @@ public final class AeroColumnModel {
         if (underBottom - 1 >= bottom) {
             spans.add(new Span(bottom, underBottom - 1, base, biomeName, biomeHolder));
         }
-        // Для бэдлендов/горных прожилок LOD использует один репрезентативный блок бэнда
-        // ponytail: LOD не эмитит per-Y бэнды — один блок surface.under() (= band at surfaceY-1)
         if (top - 1 >= underBottom) {
             spans.add(new Span(underBottom, top - 1, surface.under(), biomeName, biomeHolder));
         }
         spans.add(new Span(top, top, surface.top(), biomeName, biomeHolder));
     }
 
-    /**
-     * Сортирует span'ы по bottomY и объединяет перекрывающиеся / смежные диапазоны
-     * с одинаковым BlockState и биомом.
-     */
     public static List<Span> mergeSpans(List<Span> spans) {
         if (spans.size() <= 1) return spans;
 
@@ -554,9 +470,6 @@ public final class AeroColumnModel {
         return merged;
     }
 
-    /**
-     * Возвращает высоту верхней точки колонки (x, z), полностью воспроизводя логику getBaseHeight.
-     */
     public static int getBaseHeight(
             int x, int z,
             Heightmap.Types type,
@@ -568,7 +481,6 @@ public final class AeroColumnModel {
     ) {
         int chunkX = x >> 4, chunkZ = z >> 4;
 
-        // Layer 4 (Y 1900..2031)
         if (upperIslands != null && levelMax >= UpperIslandGenerator.LAYER_MIN_Y) {
             LongArrayList centres = upperIslands.getCachedIslandCentresForChunk(chunkX, chunkZ);
             for (int i = 0; i < centres.size(); i++) {
@@ -579,7 +491,6 @@ public final class AeroColumnModel {
             }
         }
 
-        // Layer 3 (Y 1000..1100)
         if (highIslands != null && levelMax >= HighIslandGenerator.LAYER_MIN_Y) {
             LongArrayList centres = highIslands.getCachedIslandCentresForChunk(chunkX, chunkZ);
             for (int i = 0; i < centres.size(); i++) {
@@ -591,7 +502,6 @@ public final class AeroColumnModel {
             }
         }
 
-        // Layer 2 (Y 400..500)
         if (lowerIslands != null && levelMax >= LowerIslandGenerator.LAYER_MIN_Y) {
             LongArrayList centres = lowerIslands.getCachedIslandCentresForChunk(chunkX, chunkZ);
             for (int i = 0; i < centres.size(); i++) {
@@ -602,7 +512,6 @@ public final class AeroColumnModel {
             }
         }
 
-        // Layer 1
         if (layer1Terrain != null) {
             if (type == Heightmap.Types.OCEAN_FLOOR || type == Heightmap.Types.OCEAN_FLOOR_WG) {
                 return layer1Terrain.getHeight(x, z);

@@ -8,12 +8,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-/**
- * {@code /locate biome} ({@code ServerLevel.findClosestBiome3d}) искал по настроенной копии
- * {@code AeroWorldChunkGenerator.getBiomeSource()} (сид мира + Layer1), а реальные чанки берут биомы из экземпляра в поле
- * {@code ChunkGenerator} (см. {@code BIOME_SYNC}). Карты не совпадали, и найденная точка не гарантировала биом.
- * Подменяем источник только для этого вызова; остальные читатели {@code getBiomeSource()} (структуры) не затронуты.
- */
 @Mixin(value = ServerLevel.class, remap = false)
 public abstract class LocateBiomeSourceMixin {
 

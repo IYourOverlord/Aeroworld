@@ -5,10 +5,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.ModifyConstant;
 
-/**
- * Увеличивает лимит очереди извлечения данных из БД/генератора,
- * предотвращая простой рабочих потоков при быстром перемещении.
- */
 @Mixin(targets = "com.seibel.distanthorizons.core.file.fullDatafile.GeneratedFullDataSourceProvider", remap = false)
 public class RetrievalQueueLimitMixin {
 

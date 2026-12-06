@@ -5,27 +5,16 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 
-/**
- * Диагностика (только измерение): куда уходит время потоков пула генерации DH при аналитических задачах.
- * Для каждой задачи считаются: ожидание в очереди пула (постановка, запуск), работа самого генератора (body) и время
- * «после тела» (after-body): всё, что DH выполняет на том же потоке сразу после завершения нашей задачи (цепочка
- * зависимых колбэков {@code CompletableFuture}: снятие с учёта, запись и обновление данных секции и т.п.).
- * Без MC/DH, проверка: {@link AeroPoolStatsSelfCheck}. Включается {@code -Daeroworld.dhPoolStats=true}.
- */
 final class AeroPoolStats {
 
-    /** Один раз на JVM читается из системного свойства и передаётся в конструктор. */
     static final boolean ENABLED_BY_FLAG = Boolean.getBoolean("aeroworld.dhPoolStats");
 
     private static final int MAX_DETAIL = 16;
 
-    /** Имена пулов DH, которые делят потоки (порядок индексов в {@link #sample}). */
     static final String[] POOLS = {"wg", "prop", "render", "io", "lod"};
 
-    // Состояние выборки занятости пулов общее для всех экземпляров (сэмплер один на JVM).
     private static final AtomicLong SAMPLES = new AtomicLong();
     private static final AtomicLong WG_PAUSED = new AtomicLong();
-    /** Причины паузы генерации (независимые условия, считаются по срезам): скорость камеры, очередь LOD Builder, нездоровый сервер, пауза без видимой причины. */
     private static final AtomicLong R_CAMERA = new AtomicLong();
     private static final AtomicLong R_LODQ = new AtomicLong();
     private static final AtomicLong R_UNHEALTHY = new AtomicLong();
@@ -35,7 +24,6 @@ final class AeroPoolStats {
     private static final AtomicLongArray SUM_RUNNING = new AtomicLongArray(POOLS.length);
     private static final AtomicLongArray SUM_QUEUE = new AtomicLongArray(POOLS.length);
     private static final AtomicLongArray SUM_AVG_MICROS = new AtomicLongArray(POOLS.length);
-    /** Накопительный счётчик завершённых задач пула: последнее значение и значение на начало окна ({@code -1} = ещё не задано). */
     private static final long[] LATEST_COMPLETED = new long[POOLS.length];
     private static final long[] BASE_COMPLETED = new long[POOLS.length];
     private static final Object COMPLETED_LOCK = new Object();
@@ -56,11 +44,6 @@ final class AeroPoolStats {
         this.enabled = enabled;
     }
 
-    /**
-     * Оборачивает пул: измеряет ожидание {@code submitNs -> запуск} и полное время работы потока над задачей, включая цепочку
-     * колбэков, которую {@code CompletableFuture} выполняет внутри {@code Runnable.run()}. {@code body[0]} задача заполняет сама.
-     * При выключенном флаге возвращает {@code ex} без изменений.
-     */
     Executor wrap(Executor ex, int detailLevel, long submitNs, long[] body) {
         if (!enabled) return ex;
         return r -> ex.execute(() -> {
@@ -73,15 +56,6 @@ final class AeroPoolStats {
         });
     }
 
-    /**
-     * Один срез состояния пулов DH (раз в секунду): {@code worldGenCanRun}, сколько задач выполняется и ждёт в очереди у каждого
-     * пула из {@link #POOLS}, накопительное число завершённых задач и среднее время задачи (скользящее среднее DH, мс).
-     * Показывает, кто занимает общие потоки, не стоит ли пул генерации на паузе и сколько стоит одна задача каждого пула.
-     */
-    /**
-     * Причины паузы генерации в том же срезе (вызывать сразу после {@link #sample}): условия из {@code ThreadPoolUtil.worldGenThreadsCanRun}
-     * DH считаются сэмплером отдельно, поведение DH не меняется. {@code paused} = генерация сейчас не может работать.
-     */
     static void sampleReasons(boolean paused, boolean camera, boolean lodQueueOver, boolean serverUnhealthy, double cameraSpeed, int lodQueue) {
         if (camera) R_CAMERA.incrementAndGet();
         if (lodQueueOver) R_LODQ.incrementAndGet();
@@ -91,14 +65,11 @@ final class AeroPoolStats {
         R_LODQ_MAX.accumulateAndGet(lodQueue, Math::max);
     }
 
-    /** Здоровье серверного потока по срезам (одно значение на срез): тики из {@code MinecraftServer.getTickTimesNanos}, GC и загрузка CPU. */
     private static long SRV_N, SRV_BY_AVG, SRV_BY_P99, GC_LATEST = -1, GC_BASE = -1, GC_CNT_LATEST, GC_CNT_BASE;
     private static double SRV_AVG_MAX, SRV_P99_MAX, SRV_WORST, SRV_PROC_SUM, SRV_SYS_SUM;
 
-    /** Те же пороги, что у {@code isServerThreadHealthy} DH 3.3.3: среднее >= 25 мс или p99 (при 100 тиках это второй по длине) >= 50 мс. */
     static final double UNHEALTHY_AVG_MS = 25.0, UNHEALTHY_P99_MS = 50.0;
 
-    /** {@code {среднее, p99, максимум}} в мс по кольцу длительностей тиков (нс); формулы как в DH. */
     static double[] tickStats(long[] nanos) {
         long[] a = nanos.clone();
         java.util.Arrays.sort(a);
@@ -106,7 +77,6 @@ final class AeroPoolStats {
         return new double[]{java.util.Arrays.stream(a).average().orElse(0) * 1e-6, a[p99] * 1e-6, a[a.length - 1] * 1e-6};
     }
 
-    /** Срез здоровья сервера раз в секунду: кольцо тиков, накопительные GC (мс и число сборок), загрузка CPU процесса и системы (0..1, отрицательное = неизвестно). */
     static void sampleServer(long[] tickNanos, long gcMsTotal, long gcCountTotal, double procCpu, double sysCpu) {
         if (tickNanos == null || tickNanos.length == 0) return;
         double[] t = tickStats(tickNanos);
@@ -125,7 +95,6 @@ final class AeroPoolStats {
         }
     }
 
-    /** Итог серверных срезов окна ({@code ""}, если срезов не было) и обнуление. */
     private static String drainServer() {
         synchronized (COMPLETED_LOCK) {
             long n = SRV_N;
@@ -168,7 +137,6 @@ final class AeroPoolStats {
         afterMaxNs.accumulateAndGet(Math.max(0L, total - body), Math::max);
     }
 
-    /** Итог окна и обнуление счётчиков; без задач только срезы пулов, {@code null}, если нет и их. */
     String drain(double elapsedSec, int threads) {
         long tn = 0, tw = 0, tt = 0, tb = 0;
         StringBuilder per = new StringBuilder();
@@ -181,7 +149,6 @@ final class AeroPoolStats {
         }
         long waitMax = waitMaxNs.getAndSet(0), afterMax = afterMaxNs.getAndSet(0);
         if (tn == 0) {
-            // окно без аналитических задач (например, только реальные листья): срезы занятости пулов всё равно нужны
             String samples = drainSamples(threads, elapsedSec);
             return samples.isEmpty() ? null : "tasks=0 threads=" + threads + samples;
         }
@@ -206,7 +173,7 @@ final class AeroPoolStats {
         }
         synchronized (COMPLETED_LOCK) {
             for (int i = 0; i < POOLS.length; i++) {
-                if (BASE_COMPLETED[i] < 0 || LATEST_COMPLETED[i] < 0) continue; // срезов ещё не было: базу не трогаем
+                if (BASE_COMPLETED[i] < 0 || LATEST_COMPLETED[i] < 0) continue;
                 perSec[i] = (LATEST_COMPLETED[i] - BASE_COMPLETED[i]) / Math.max(elapsedSec, 1e-9);
                 BASE_COMPLETED[i] = LATEST_COMPLETED[i];
             }

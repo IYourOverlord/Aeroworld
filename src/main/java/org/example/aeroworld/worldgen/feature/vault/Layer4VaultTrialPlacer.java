@@ -11,32 +11,11 @@ import org.example.aeroworld.worldgen.layer.UpperIslandGenerator;
 
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 
-/**
- * Layer4-специфичная точка входа для генерации Vault/Trial Spawner на островах
- * Layer 4 (Upper Sky Islands, медузы — купол + щупальца).
- *
- * <p>Копия {@link Layer3VaultTrialPlacer} по структуре, но:</p>
- * <ul>
- *   <li>вызывает {@link IslandVaultTrialGenerator#placeForJellyfishIsland}, а не
- *       {@code placeForIsland}/{@code placeForEllipsoidIsland} — у Layer 4
- *       структуры ставятся только на купол острова, не в произвольную точку
- *       тела (щупальца слишком тонкие, см. javadoc
- *       {@link IslandVaultTrialGenerator#placeForJellyfishIsland});</li>
- *   <li>использует {@link VaultTrialLootConfig#LAYER_4} (алмаз/изумруд/лазурит
- *       вместо золота/редстоуна/железа у Layer 3).</li>
- * </ul>
- *
- * <p>Вероятности тиров и список мобов оставлены такими же, как у Layer 2/3 —
- * см. {@link VaultTrialLootConfig#LAYER_4}.</p>
- */
 public final class Layer4VaultTrialPlacer {
 
-    /** Вероятности тиров для Layer 4. Те же, что и у Layer 2/3. В сумме дают 1.0. */
     private static final double POOR_CHANCE   = 0.50;
     private static final double MEDIUM_CHANCE = 0.35;
-    // RICH_CHANCE — остаток (0.15), вычисляется неявно.
 
-    /** Отдельная соль для RNG постановки блоков — отличает Layer 4 от Layer 2/3 при одинаковых координатах острова. */
     private static final long L4_RNG_SALT = 0x2468BDF135790CEL;
 
     private final long worldSeed;
@@ -50,13 +29,6 @@ public final class Layer4VaultTrialPlacer {
         this.sharedVaultTrialCache = sharedVaultTrialCache;
     }
 
-    /**
-     * Вызывается из фазы декорации ({@code applyBiomeDecoration}) для каждого чанка.
-     *
-     * <p>Обрабатывает каждый чанк, чей 16×16-квадрат пересекает {@code island.radius}
-     * от центра острова — недостающие структуры тира доразмещаются постепенно
-     * между вызовами для разных чанков одного острова (см. {@link IslandVaultTrialCache}).</p>
-     */
     public void placeForChunk(WorldGenLevel region, ChunkAccess chunk,
                               UpperIslandGenerator generator) {
 
@@ -87,7 +59,7 @@ public final class Layer4VaultTrialPlacer {
                             ^ ((long) islandBlockX * 341873128712L)
                             ^ ((long) islandBlockZ * 132897987541L)
                             ^ 0xFACE5EEDL
-                            ^ L4_RNG_SALT // отличается от Layer2/3, чтобы не совпасть детерминированно
+                            ^ L4_RNG_SALT
                             ^ ((long) chunkX * 0x9E3779B97F4A7C15L)
                             ^ ((long) chunkZ * 0xC2B2AE3D27D4EB4FL));
 
@@ -98,7 +70,6 @@ public final class Layer4VaultTrialPlacer {
         }
     }
 
-    /** См. {@code Layer2VaultTrialPlacer.chunkIntersectsRadius} — идентичная грубая проверка XZ-пересечения. */
     private static boolean chunkIntersectsRadius(int chunkX, int chunkZ, int cx, int cz, double radius) {
         int minX = chunkX << 4;
         int minZ = chunkZ << 4;
@@ -109,10 +80,6 @@ public final class Layer4VaultTrialPlacer {
         return dx * dx + dz * dz <= radius * radius;
     }
 
-    /**
-     * Детерминированный выбор тира по координатам центра острова.
-     * Не зависит от порядка генерации чанков — тот же остров всегда получит тот же тир.
-     */
     private VaultTrialSpawnTier pickTier(int islandBlockX, int islandBlockZ) {
         long h = worldSeed
                 ^ ((long) islandBlockX * 668265263L)

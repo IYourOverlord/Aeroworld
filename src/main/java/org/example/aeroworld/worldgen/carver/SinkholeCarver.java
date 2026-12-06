@@ -8,31 +8,15 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 
-/**
- * Генерирует карстовые воронки (sinkholes) в рельефе Layer 1.
- *
- * <p>Вызывается из {@code AeroWorldChunkGenerator.applyCarvers} после
- * ванильного карвинга и восстановления островов. Работает напрямую
- * с {@link ChunkAccess} — не требует регистрации как {@code WorldCarver},
- * и не зависит от {@code CarvingMask}/{@code Aquifer}.</p>
- *
- * <p><b>Потокобезопасность:</b> все параметры воронки (центр, радиус,
- * глубина, surfaceY) вычисляются детерминированно по (worldSeed, chunkX,
- * chunkZ) и chunk-independent {@link HeightSampler}. Это гарантирует,
- * что соседние чанки, обрабатываемые параллельно (C2ME), вырежут
- * идентичные формы на своей стороне границы — никаких «torn chunks».</p>
- */
 public final class SinkholeCarver {
 
     private SinkholeCarver() {}
 
-    /** Детерминированная функция высоты поверхности по мировым координатам. */
     @FunctionalInterface
     public interface HeightSampler {
         int getHeight(int wx, int wz);
     }
 
-    // Потокобезопасный thread-local кэш высоты центра воронки: нулевая конкуренция потоков
     private static final ThreadLocal<Long2IntOpenHashMap> LOCAL_HEIGHT_CACHE =
             ThreadLocal.withInitial(() -> {
                 Long2IntOpenHashMap map = new Long2IntOpenHashMap(128);
@@ -54,8 +38,6 @@ public final class SinkholeCarver {
         return h;
     }
 
-    // ── Параметры воронок ─────────────────────────────────────────────
-    /** Вероятность воронки в одном чанке (1/CHANCE_INV). */
     private static final int CHANCE_INV = 12;
 
     private static final int MIN_RADIUS = 15;
@@ -63,13 +45,10 @@ public final class SinkholeCarver {
     private static final int MIN_DEPTH  = 15;
     private static final int MAX_DEPTH  = 35;
 
-    /** Ниже этого Y дно воронки заполняется водой. */
     private static final int WATER_LEVEL = 62;
 
-    /** Минимальная толщина «дна» — не прорезаем до бедрока. */
     private static final int BEDROCK_MARGIN = 5;
 
-    // ── Блоки ─────────────────────────────────────────────────────────
     private static final BlockState AIR   = Blocks.AIR.defaultBlockState();
     private static final BlockState WATER = Blocks.WATER.defaultBlockState();
 
@@ -97,10 +76,6 @@ public final class SinkholeCarver {
                 || state.is(Blocks.MUD);
     }
 
-    /**
-     * Вычисляет параметры воронки для чанка (ox, oz) из хэша.
-     * Возвращает null если воронки нет (не прошла проверку шанса).
-     */
     private static long sinkholeHash(long worldSeed, int chunkX, int chunkZ) {
         return mixSeed(worldSeed, chunkX, chunkZ);
     }
@@ -111,18 +86,14 @@ public final class SinkholeCarver {
         int chunkZ = chunk.getPos().z;
         int minBuildHeight = chunk.getMinBuildHeight();
 
-        // Проверяем ВСЕ чанки в радиусе ±2 (включая текущий) —
-        // воронка в любом из них может заходить в наш чанк.
         for (int dx = -2; dx <= 2; dx++) {
             for (int dz = -2; dz <= 2; dz++) {
                 int ox = chunkX + dx;
                 int oz = chunkZ + dz;
                 long hash = sinkholeHash(worldSeed, ox, oz);
 
-                // Шанс генерации
                 if (((hash & 0xFFFFL) % CHANCE_INV) != 0) continue;
 
-                // Параметры воронки — детерминированны по хэшу чанка-владельца
                 int localX = (int) ((hash >>> 16) & 0xF);
                 int localZ = (int) ((hash >>> 20) & 0xF);
                 int radius = MIN_RADIUS + (int) (((hash >>> 24) & 0xFF) % (MAX_RADIUS - MIN_RADIUS + 1));
@@ -131,7 +102,6 @@ public final class SinkholeCarver {
                 int centerWX = (ox << 4) + localX;
                 int centerWZ = (oz << 4) + localZ;
 
-                // Быстрая проверка: заходит ли круг воронки в наш чанк?
                 int myMinWX = chunkX << 4;
                 int myMinWZ = chunkZ << 4;
                 int myMaxWX = myMinWX + 15;
@@ -143,10 +113,8 @@ public final class SinkholeCarver {
                         + (double)(closestZ - centerWZ) * (closestZ - centerWZ);
                 if (dist2 > (double) radius * radius) continue;
 
-                // Кэшированный опрос высоты поверхности — 1 расчет на воронку вместо повторов во всех чанках
                 int surfaceY = getCachedHeight(centerWX, centerWZ, heightSampler);
 
-                // Исключаем водоёмы (океаны, реки, болота) без блокировок BiomeManager
                 if (surfaceY < WATER_LEVEL + 3) continue;
 
                 int bottomY = Math.max(surfaceY - depth, minBuildHeight + BEDROCK_MARGIN);
@@ -155,9 +123,6 @@ public final class SinkholeCarver {
         }
     }
 
-    /**
-     * Вырезает параболоидную чашу с центром (cx, cz) в пределах данного чанка.
-     */
     private static void carveFromCenter(ChunkAccess chunk,
                                         int cx, int cz,
                                         int surfaceY, int bottomY, int radius) {
@@ -182,7 +147,7 @@ public final class SinkholeCarver {
                 double d2 = ddxSq + ddz * ddz;
                 if (d2 > r2) continue;
 
-                double t = d2 / r2; // 0 в центре, 1 на краю
+                double t = d2 / r2;
                 int carveBottom = (int) Math.round(bottomY + (surfaceY - bottomY) * t);
 
                 for (int y = surfaceY; y >= carveBottom; y--) {
@@ -201,9 +166,6 @@ public final class SinkholeCarver {
         }
     }
 
-    /**
-     * Stafford variant 13 of Murmur3 finalizer.
-     */
     private static long mixSeed(long seed, int chunkX, int chunkZ) {
         long h = seed ^ ((long) chunkX * 0x9E3779B97F4A7C15L)
                 ^ ((long) chunkZ * 0x6C62272E07BB0142L);

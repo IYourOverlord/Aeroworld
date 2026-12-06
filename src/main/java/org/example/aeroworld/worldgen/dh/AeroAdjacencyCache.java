@@ -12,17 +12,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.StampedLock;
 import java.util.function.Supplier;
 
-/**
- * Потокобезопасный LRU-кэш декодированных секций {@link FullDataSourceV2} для границ чанков и
- * устранения дыр рендера (StandInTerrain).
- * <p>
- * Использование {@link Long2ObjectLinkedOpenHashMap} + {@link StampedLock} обеспечивает O(1)
- * LRU-вытеснение без боксинга ключей позиций секций.
- * Управление жизненным циклом через reference counting ({@link CacheRecord#refCount} +
- * арендуемый {@link Entry}) гарантирует, что кэшированный объект не закрывается во время
- * активного чтения в каскадном downsample и безопасно освобождает пуловые массивы
- * ({@code source.close()}) только при вытеснении из кэша и отсутствии активных читателей.
- */
 public final class AeroAdjacencyCache {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("AeroWorld/AdjacencyCache");
@@ -32,7 +21,6 @@ public final class AeroAdjacencyCache {
             new Long2ObjectLinkedOpenHashMap<>(DEFAULT_MAX_SIZE);
     private static final StampedLock LOCK = new StampedLock();
 
-    // ── Метрики и профилирование (7.1) ─────────────────────────────────────────
     private static final AtomicLong TOTAL_REQUESTS = new AtomicLong(0);
     private static final AtomicLong CACHE_HITS = new AtomicLong(0);
     private static final AtomicLong CACHE_MISSES = new AtomicLong(0);
@@ -49,10 +37,6 @@ public final class AeroAdjacencyCache {
 
     private AeroAdjacencyCache() {}
 
-    /**
-     * Запись в кэше с подсчётом ссылок.
-     * {@code refCount} инициализируется 1 (ссылка самого кэша в {@link #MAP}).
-     */
     private static final class CacheRecord {
         final long pos;
         final FullDataSourceV2 source;
@@ -93,10 +77,6 @@ public final class AeroAdjacencyCache {
         }
     }
 
-    /**
-     * Арендуемый дескриптор (lease handle) кэшированного {@link FullDataSourceV2}.
-     * Вызывающая сторона обязана вызвать {@link #release()} или {@link #close()} по завершении работы.
-     */
     public static final class Entry implements AutoCloseable {
         private final CacheRecord record;
         private final FullDataSourceV2 source;
@@ -131,13 +111,6 @@ public final class AeroAdjacencyCache {
         }
     }
 
-    /**
-     * Получает или загружает {@link FullDataSourceV2} для заданной позиции.
-     *
-     * @param pos    позиция секции {@code DhSectionPos}
-     * @param loader поставщик данных (обращение к SQLite через FullDataSourceProviderV2)
-     * @return дескриптор с объектом или {@code null} при ошибке/отсутствии
-     */
     public static Entry get(long pos, Supplier<FullDataSourceV2> loader) {
         TOTAL_REQUESTS.incrementAndGet();
         WINDOW_REQUESTS.incrementAndGet();
@@ -157,7 +130,6 @@ public final class AeroAdjacencyCache {
             return raw != null ? new Entry(null, raw) : null;
         }
 
-        // Поиск в кэше
         long stamp = LOCK.writeLock();
         try {
             CacheRecord record = MAP.get(pos);
@@ -184,7 +156,6 @@ public final class AeroAdjacencyCache {
             LOCK.unlockWrite(stamp);
         }
 
-        // Промах кэша: загрузка вне блокировок
         CACHE_MISSES.incrementAndGet();
         WINDOW_MISSES.incrementAndGet();
         long startNanos = System.nanoTime();
@@ -198,7 +169,6 @@ public final class AeroAdjacencyCache {
         }
 
         if (loaded.isEmpty) {
-            // Пустые секции не кэшируем в LRU для экономии памяти пула массивов
             return new Entry(null, loaded);
         }
 
@@ -216,7 +186,6 @@ public final class AeroAdjacencyCache {
                         : 10;
                 long ttlMs = ttlSec * 1000L;
                 if (!existing.isExpired(now, ttlMs)) {
-                    // Другой поток уже загрузил актуальную секцию: закрываем дубликат и возвращаем кэшированную
                     closeDirectly(loaded, pos);
                     MAP.putAndMoveToLast(pos, existing);
                     existing.retain();
@@ -230,7 +199,7 @@ public final class AeroAdjacencyCache {
             }
 
             CacheRecord record = new CacheRecord(pos, loaded);
-            record.retain(); // 1 для кэша, 1 для возвращаемого Entry
+            record.retain();
             MAP.putAndMoveToLast(pos, record);
 
             while (MAP.size() > maxSize) {

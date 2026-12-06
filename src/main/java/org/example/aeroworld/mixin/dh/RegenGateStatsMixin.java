@@ -12,11 +12,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Этап 0 (только измерение): сколько раз DH пытался перезапросить листья для фазы 2 и какое условие его останавливало.
- * Условия повторяют начало {@code queueRegeneration} (нет очереди / регенерация выключена / в очереди есть грубая задача).
- * Удалить вместе с {@link AeroHybridStats}. {@code require = 0}: при другой версии DH счётчик просто не работает.
- */
 @Mixin(targets = "com.seibel.distanthorizons.core.file.fullDatafile.V2.FullDataUpdatePropagatorV2", remap = false)
 public class RegenGateStatsMixin {
 
@@ -42,7 +37,6 @@ public class RegenGateStatsMixin {
             }
             AeroHybridStats.onRegenGate(gate);
         } catch (Throwable ignored) {
-            // измерение не должно ломать DH
         }
     }
 }

@@ -7,10 +7,6 @@ import org.example.aeroworld.worldgen.layer.Layer1TerrainGenerator;
 
 import javax.annotation.Nullable;
 
-/**
- * Аналитическая модель покрытия деревьями для LOD (Distant Horizons).
- * Генерирует детерминированные спаны стволов и крон без запуска ванильного Feature-пайплайна.
- */
 public final class AeroTreeCover {
 
     public enum CanopyProfile {
@@ -53,7 +49,6 @@ public final class AeroTreeCover {
         public boolean hasCanopy() { return leaves != null && canopyTop >= canopyBottom; }
     }
 
-    // ── Пресеты климатических групп деревьев ──────────────────────────────────
     public static final AeroTreeShape SHAPE_OAK = new AeroTreeShape(
             Blocks.OAK_LOG.defaultBlockState(),
             Blocks.OAK_LEAVES.defaultBlockState(),
@@ -96,7 +91,6 @@ public final class AeroTreeCover {
             4, 6, 3, 4, CanopyProfile.SPHERE
     );
 
-    // фиолетовая крона: oak_leaves красится foliage_color биома wisteria_grove
     public static final AeroTreeShape SHAPE_WISTERIA = new AeroTreeShape(
             Blocks.OAK_LOG.defaultBlockState(),
             Blocks.OAK_LEAVES.defaultBlockState(),
@@ -111,9 +105,6 @@ public final class AeroTreeCover {
 
     private AeroTreeCover() {}
 
-    /**
-     * Возвращает правило генерации деревьев для указанного имени биома.
-     */
     @Nullable
     public static Rule getRuleForBiome(@Nullable String biomeName) {
         if (biomeName == null) return null;
@@ -130,7 +121,7 @@ public final class AeroTreeCover {
             return new Rule(SHAPE_CHERRY, 0.55, 1, 130);
         }
         if (path.contains("wisteria")) {
-            return new Rule(SHAPE_CHERRY, 0.55, 1, 130, SHAPE_WISTERIA); // как в игре: половина деревьев вишнёвые, половина фиолетовые
+            return new Rule(SHAPE_CHERRY, 0.55, 1, 130, SHAPE_WISTERIA);
         }
         if (path.contains("taiga") || path.contains("grove")) {
             return new Rule(SHAPE_SPRUCE, 0.55, 1, 130);
@@ -160,9 +151,6 @@ public final class AeroTreeCover {
         return null;
     }
 
-    /**
-     * Быстрый 64-битный детерминированный хеш для ячейки (cx, cz).
-     */
     public static long hash(long seed, int cx, int cz) {
         long h = seed ^ (cx * 0x4f9939f508L) ^ (cz * 0x1ef1565bd5L);
         h = (h ^ (h >>> 30)) * 0xbf58476d1ce4e5b9L;
@@ -170,10 +158,6 @@ public final class AeroTreeCover {
         return h ^ (h >>> 31);
     }
 
-    /**
-     * Семплирует наличие дерева в точке (x, z) для Layer 1.
-     * Возвращает TreeSpans со спанами ствола и листвы или null если дерева здесь нет.
-     */
     @Nullable
     public static TreeSpans sampleLayer1(
             long seed, int x, int z, int surfaceY,
@@ -183,13 +167,11 @@ public final class AeroTreeCover {
         Rule rule = getRuleForBiome(biomeName);
         if (rule == null) return null;
 
-        // В реальном чанке дерево не прорастает на снежном/каменном верхнем блоке (would_survive), LOD обязан так же.
         Layer1TerrainGenerator.BiomeSurfaceInfo surfaceInfo = Layer1TerrainGenerator.surfaceInfoForBiomeName(biomeName);
         int cellX = x >> 2;
         int cellZ = z >> 2;
         int r = rule.shape().canopyRadius();
 
-        // Проверяем 9 соседних ячеек 4×4
         for (int dcx = -1; dcx <= 1; dcx++) {
             for (int dcz = -1; dcz <= 1; dcz++) {
                 int cx = cellX + dcx;
@@ -224,7 +206,7 @@ public final class AeroTreeCover {
                     } else if (distMax == 1) {
                         cBottom = treeSurfaceY + trunkHeight - 1;
                         cTop = treeSurfaceY + trunkHeight;
-                    } else { // distMax == 0
+                    } else {
                         cBottom = treeSurfaceY + trunkHeight - 3;
                         cTop = treeSurfaceY + trunkHeight + 1;
                     }
@@ -232,7 +214,7 @@ public final class AeroTreeCover {
                     if (Math.abs(dx) == r && Math.abs(dz) == r) continue;
                     cBottom = treeSurfaceY + trunkHeight;
                     cTop = treeSurfaceY + trunkHeight + 1;
-                } else { // SPHERE
+                } else {
                     int distSq = dx * dx + dz * dz;
                     if (distSq > r * r || (Math.abs(dx) == r && Math.abs(dz) == r)) continue;
                     cBottom = treeSurfaceY + trunkHeight - 1;

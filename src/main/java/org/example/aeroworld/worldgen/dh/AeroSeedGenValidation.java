@@ -18,11 +18,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
-/**
- * Dev-валидация аналитического генератора DH SeedGen (п. 3.8 ТЗ).
- * Сравнивает вывод {@link AeroColumnModel#buildSpans} с {@link AeroWorldChunkGenerator#getBaseColumn}
- * для N случайных XZ по всем слоям, фиксируя расхождения.
- */
 public class AeroSeedGenValidation {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AeroSeedGenValidation.class);
@@ -63,10 +58,8 @@ public class AeroSeedGenValidation {
             int x = rng.nextInt(200000) - 100000;
             int z = rng.nextInt(200000) - 100000;
 
-            // 1. getBaseColumn
             var noiseCol = aeroGen.getBaseColumn(x, z, heightAccessor, level.getChunkSource().randomState());
 
-            // 2. buildSpans
             List<AeroColumnModel.Span> spans = AeroColumnModel.buildSpans(
                     x, z, minY, maxY,
                     aeroGen.getLayer1Terrain(),
@@ -87,7 +80,6 @@ public class AeroSeedGenValidation {
                 }
             }
 
-            // 3. Compare column
             boolean colMismatch = false;
             for (int yIdx = 0; yIdx < height; yIdx++) {
                 BlockState expected = noiseCol.getBlock(minY + yIdx);
@@ -106,8 +98,6 @@ public class AeroSeedGenValidation {
                 mismatches++;
             }
 
-            // 4. Биомы: columnBiomes (одна запись на кварт-ячейку) против прямых формул. Два прохода по колонкам, пересекающим
-            // границу ячейки: первый заполняет кэш, второй читает из него.
             if (biomeSource != null) {
                 biomeLoop:
                 for (int pass = 0; pass < 2; pass++) {

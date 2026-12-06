@@ -14,14 +14,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Журнал листовых секций DH (detail 0), которым аналитика уже отдала картинку (шаг SURFACE).
- * Повторный запрос такой секции = фаза 2 (реальный chunk-gen). Хранится на диске уровня как
- * последовательность 8-байтовых ключей, чтобы фаза не терялась после перезапуска.
- * <p>
- * ponytail: набор целиком в памяти (≈50 байт/секция) и append-only файл без компактации;
- * потолок — сотни тысяч секций. Апгрейд: SQLite-таблица рядом с БД DH.
- */
 public final class AeroLeafLedger {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AeroLeafLedger.class);
@@ -37,7 +29,6 @@ public final class AeroLeafLedger {
             try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
                 while (true) seen.add(in.readLong());
             } catch (EOFException endOfFile) {
-                // норма: конец файла (возможный оборванный хвост игнорируется)
             }
         }
         this.out = new DataOutputStream(new java.io.BufferedOutputStream(

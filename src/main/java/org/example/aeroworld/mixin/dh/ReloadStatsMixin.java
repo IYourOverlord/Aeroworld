@@ -12,14 +12,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Этап 5б, только измерение: как часто DH перестраивает уже показанные секции. {@code @Inject HEAD} на
- * {@code queuePosToReload} считает постановки (секция и четыре соседа, как в DH) и интервалы между ними;
- * {@code @Redirect} на {@code uploadRenderDataToGpuAsync} внутри {@code reloadQueuedSections} считает реально начатые
- * перестройки. Поведение DH не меняется. Включается плагином только при {@code -Daeroworld.dhPoolStats=true}.
- * {@code require = 0}: каждая инъекция при первом срабатывании пишет свою строку {@code Reload hook ... active};
- * нет строки значит имена методов не совпали (DH 3.3.3 против 3.3.2). Итог: строка {@code Reload:} в логе.
- */
 @Mixin(targets = "com.seibel.distanthorizons.core.render.QuadTree.LodQuadTree", remap = false)
 public class ReloadStatsMixin {
 

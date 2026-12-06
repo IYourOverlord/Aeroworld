@@ -12,22 +12,11 @@ import org.example.aeroworld.worldgen.AeroWorldChunkGenerator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Регистрация аналитического генератора AeroWorld в Distant Horizons.
- * Слушает событие {@link DhApiLevelLoadEvent} и регистрирует {@link AeroSeedWorldGenerator}.
- * При несовместимости или отключении настройки выполняет stand-down и отдаёт управление
- * штатному батчевому генератору DH.
- */
 public class AeroSeedWorldGenBinding extends DhApiLevelLoadEvent {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AeroSeedWorldGenBinding.class);
 
-    /**
-     * Безопасная точка входа для регистрации слушателя DH.
-     * Проверяет наличие классов DH API на classpath; если DH не установлен — тихо пропускает.
-     */
     public static void registerIfDhPresent() {
-        // -Daeroworld.dhOff=true: не подписываемся на DH и не подменяем генератор (см. также DhWorldGenBorderMixinPlugin).
         if (Boolean.getBoolean("aeroworld.dhOff")) {
             LOGGER.info("[AeroWorld] -Daeroworld.dhOff=true: DH override and DH mixins are disabled.");
             return;
@@ -51,12 +40,6 @@ public class AeroSeedWorldGenBinding extends DhApiLevelLoadEvent {
         }
     }
 
-    /**
-     * Программно выставляет DH chunk render distance сверх лимита UI-ползунка
-     * через {@code DhApi.Delayed.configs.graphics().chunkRenderDistance()}.
-     * Client-only настройка: на dedicated-сервере DH не хранит graphics-конфиг,
-     * поэтому вызов оборачивается в try/catch и молча пропускается (3.9).
-     */
     private static void applyExtendedRenderDistance(IDhApiLevelWrapper levelWrapper) {
         if (!AeroWorldConfig.DH_EXTENDED_RENDER_DISTANCE_ENABLED.get()) {
             return;
@@ -71,11 +54,6 @@ public class AeroSeedWorldGenBinding extends DhApiLevelLoadEvent {
         }
     }
 
-    /**
-     * Выставляет DH horizontalQuality (LOWEST/MEDIUM/HIGH/EXTREME) — квадратичную базу дистанции
-     * LOD-уровней, включая ближайший (самый детализированный). Выше пресет — дальше от игрока
-     * проходит граница ближнего уровня детализации. Client-only, как и render distance (3.9).
-     */
     private static void applyHorizontalQuality(IDhApiLevelWrapper levelWrapper) {
         String raw = AeroWorldConfig.DH_HORIZONTAL_QUALITY.get();
         EDhApiHorizontalQuality quality;

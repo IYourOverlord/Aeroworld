@@ -7,10 +7,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
-/**
- * Снимок позиций игроков по измерениям для потоков DH world-gen (читать {@code ServerLevel.players()}
- * с чужого потока небезопасно). Обновляется раз в секунду на server thread.
- */
 public final class AeroPlayerAnchors {
 
     private static final Map<String, long[]> SNAPSHOT = new ConcurrentHashMap<>();
@@ -28,7 +24,6 @@ public final class AeroPlayerAnchors {
         SNAPSHOT.put(level.dimension().location().toString(), n == packed.length ? packed : java.util.Arrays.copyOf(packed, n));
     }
 
-    /** Chebyshev-расстояние до ближайшего игрока в {@code dim} или -1, если игроков нет. */
     public static int nearestChebyshev(String dim, int blockX, int blockZ) {
         long[] players = SNAPSHOT.get(dim);
         if (players == null || players.length == 0) return -1;
@@ -40,7 +35,6 @@ public final class AeroPlayerAnchors {
         return best;
     }
 
-    /** Есть ли игрок в измерении {@code dim} на расстоянии (Chebyshev) не более {@code radiusBlocks} от точки. */
     public static boolean isWithin(String dim, int blockX, int blockZ, int radiusBlocks) {
         long[] players = SNAPSHOT.get(dim);
         if (players == null) return false;

@@ -20,18 +20,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
-/**
- * Layer 4 — Upper Sky Islands (Y 1900 to Y 2031).
- *
- * Форма: МЕДУЗА / КАЛЬМАР.
- *   - Верхняя часть: куполообразная шапка.
- *   - Нижняя часть: 10 щупалец, изгибающихся в разные стороны.
- *
- * CACHE: Все свойства острова (yBounds, radius, tentacleData) вычисляются
- *        один раз и хранятся в IslandCache. Особенно выгодно для buildTentacles:
- *        10 щупалец × несколько noise2D/fbm2D вызовов каждое =
- *        ~50 шумовых вычислений — теперь только единожды на остров.
- */
 public class UpperIslandGenerator {
 
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -39,7 +27,6 @@ public class UpperIslandGenerator {
     public static final int LAYER_MIN_Y = 1900;
     public static final int LAYER_MAX_Y = 2031;
 
-    /** Идентификатор слоя для общего ChunkIslandCache. */
     public static final int LAYER_ID = 2;
 
     private final int    minHeight;
@@ -55,18 +42,12 @@ public class UpperIslandGenerator {
     private static final double TENTACLE_BASE_R = 5.0;
     private static final double TENTACLE_TIP_R  = 1.5;
 
-    /**
-     * Золотое сечение φ = (√5 − 1) / 2 ≈ 0.6180.
-     * Угол Золотого сечения в радианах = 2π × (1 − φ) ≈ 2.399 рад ≈ 137.5°.
-     * При закрутке SPIRAL_IN/OUT каждое следующее щупальце смещается
-     * на этот угол — природный паттерн подсолнуха / раковины.
-     */
     private static final double GOLDEN_ANGLE = 2.0 * Math.PI * (1.0 - (Math.sqrt(5.0) - 1.0) / 2.0);
 
 
-    private static final int SPIRAL_STRAIGHT = 0; // прямые
-    private static final int SPIRAL_IN       = 1; // закрутка внутрь
-    private static final int SPIRAL_OUT      = 2; // закрутка наружу
+    private static final int SPIRAL_STRAIGHT = 0;
+    private static final int SPIRAL_IN       = 1;
+    private static final int SPIRAL_OUT      = 2;
 
 
     private static final int MAX_HOLE_WARNINGS = 200;
@@ -74,24 +55,13 @@ public class UpperIslandGenerator {
             Blocks.STONE.defaultBlockState();
     private static final AtomicLong holeWarnCount = new AtomicLong(0);
 
-    // ── Шумы ─────────────────────────────────────────────────────────────────
     private final IslandPlacer placer;
     private final AeroNoise    heightVariance;
     private final AeroNoise    capEdgeNoise;
     private final AeroNoise    tentacleNoise;
 
-    /**
-     * Минимальный радиус поиска ячеек, гарантирующий захват всех островов,
-     * чей физический радиус может достигать текущего чанка.
-     * Вычисляется из конфига: ceil(maxRadius / (gridChunks * 16)) + 1.
-     */
     private final int searchRadius;
 
-    // ── Кэши ─────────────────────────────────────────────────────────────────
-    /**
-     * Кэш свойств островов включая параметры всех щупалец.
-     * buildTentacles содержит ~60 вызовов noise2D/fbm2D — экономия максимальна.
-     */
     private final IslandCache islandCache = new IslandCache();
     private final ChunkIslandCache chunkCache;
 
@@ -116,15 +86,12 @@ public class UpperIslandGenerator {
         this(worldSeed, Layer4Settings.DEFAULT, new ChunkIslandCache());
     }
 
-    // ── Получение данных острова через кэш ───────────────────────────────────
 
-    /** Публичный доступ к кэшированным данным острова. Используется TerrainColumnSampler. */
     public IslandData getIslandData(int cx, int cz) {
         return islandCache.get(cx, cz, key -> computeIslandData(cx, cz));
     }
 
     private IslandData computeIslandData(int cx, int cz) {
-        // Границы
         double v      = (heightVariance.noise2D(cx * 0.004, cz * 0.004) + 1.0) * 0.5;
         int bandRange = LAYER_MAX_Y - LAYER_MIN_Y - maxHeight;
         int botY      = LAYER_MIN_Y + (int)(v * bandRange);
@@ -132,18 +99,15 @@ public class UpperIslandGenerator {
                 * 0.5 * (maxHeight - minHeight));
         int topY      = Math.min(botY + islandH, LAYER_MAX_Y);
 
-        // Радиус
         double vr     = (heightVariance.noise2D(cx * 0.015, cz * 0.015) + 1.0) * 0.5;
         double radius = minRadius + vr * (maxRadius - minRadius);
 
-        // Щупальца — самая дорогая часть, кэшируем обязательно
         int capBaseY        = botY + (topY - botY) / 3;
         double[][] tentacles = buildTentacles(cx, cz, capBaseY);
 
         return new IslandData(cx, cz, botY, topY, radius, tentacles);
     }
 
-    // ── Публичные методы (обратная совместимость) ─────────────────────────────
 
     public int[] getIslandYBounds(int cx, int cz) {
         IslandData d = getIslandData(cx, cz);
@@ -167,7 +131,6 @@ public class UpperIslandGenerator {
 
         if (centres.isEmpty()) return;
 
-        // centres уже предварительно отфильтрованы по AABB в IslandPlacer
         IslandData[] islandData = new IslandData[centres.size()];
         for (int i = 0; i < centres.size(); i++) {
             long packed = centres.getLong(i);
@@ -180,7 +143,6 @@ public class UpperIslandGenerator {
             if (d.radius < minRadius) continue;
             if (d.height() < minHeight) continue;
 
-            // AABB ранний выход
             double margin = Math.max(d.radius, tentacleBend * 2.0) + CAP_NOISE_DEF;
             if (d.cx + margin < baseX || d.cx - margin > baseX + 15) continue;
             if (d.cz + margin < baseZ || d.cz - margin > baseZ + 15) continue;
@@ -188,7 +150,6 @@ public class UpperIslandGenerator {
             int capBaseY     = d.bottomY + d.height() / 3;
             int tentacleFloor = Math.max(LAYER_MIN_Y - tentacleMaxLen, -64);
 
-            // ── Шапка купола: цикл только по пересечению купола с чанком ──────
             double capMargin = d.radius + CAP_NOISE_DEF;
             int minLx = Math.max(0, (int) Math.floor(d.cx - capMargin) - baseX);
             int maxLx = Math.min(15, (int) Math.ceil(d.cx + capMargin) - baseX);
@@ -196,7 +157,7 @@ public class UpperIslandGenerator {
             int maxLz = Math.min(15, (int) Math.ceil(d.cz + capMargin) - baseZ);
 
             if (minLx <= maxLx && minLz <= maxLz) {
-                double capMaxDistSq = d.radius * d.radius * 1.5625; // 1.25^2 с запасом на выпуклость
+                double capMaxDistSq = d.radius * d.radius * 1.5625;
                 for (int lx = minLx; lx <= maxLx; lx++) {
                     int wx = baseX + lx;
                     for (int lz = minLz; lz <= maxLz; lz++) {
@@ -216,7 +177,6 @@ public class UpperIslandGenerator {
                 }
             }
 
-            // ── Щупальца: прямая трассировка сплайнов щупалец в пределы чанка ──
             fillTentaclesDirect(chunk, baseX, baseZ, capBaseY, tentacleFloor, d.tentacleData);
         }
     }
@@ -225,22 +185,17 @@ public class UpperIslandGenerator {
         chunkCache.release(LAYER_ID, chunkX, chunkZ);
     }
 
-    /** Доступ к IslandPlacer для TerrainColumnSampler. */
     public IslandPlacer getPlacer() { return placer; }
 
-    /** Радиус поиска ячеек для этого слоя. Используется TerrainColumnSampler. */
     public int getSearchRadius() { return searchRadius; }
 
-    /** Центры островов чанка из общего {@link ChunkIslandCache} (хит при повторном запросе). */
     public LongArrayList getCachedIslandCentresForChunk(int chunkX, int chunkZ) {
         return chunkCache.get(LAYER_ID, chunkX, chunkZ,
                 key -> placer.getIslandCentresForChunk(chunkX, chunkZ, searchRadius));
     }
 
-    // ── Форма шапки
-    /** XZ-deformation for cap: precomputed once per column. */
     private static final class CapXZCache {
-        final double nx, nz; // already multiplied by CAP_NOISE_DEF
+        final double nx, nz;
         CapXZCache(double nx, double nz) { this.nx = nx; this.nz = nz; }
     }
 
@@ -254,19 +209,17 @@ public class UpperIslandGenerator {
         if (wy < capBaseY || wy > topY) return false;
 
         double t      = (double)(wy - capBaseY) / Math.max(1, topY - capBaseY);
-        // capR² = radius² * (1 - t²) * bulge² — без sqrt
-        double base   = Math.max(0, 1.0 - t * t);           // (1-t²)
-        double bulge  = t < 0.25 ? (1.0 + (0.25 - t) * 0.6) : 1.0; // выпуклость
-        double capRSq = radius * radius * base * bulge * bulge; // capR² без sqrt
+        double base   = Math.max(0, 1.0 - t * t);
+        double bulge  = t < 0.25 ? (1.0 + (0.25 - t) * 0.6) : 1.0;
+        double capRSq = radius * radius * base * bulge * bulge;
 
-        return colDistSq <= capRSq; // no sqrt anywhere
+        return colDistSq <= capRSq;
     }
 
-    // ── Щупальца
 
 
     private static final class TentacleXZCache {
-        final double unitNx, unitNz; // fbm2D output without amplitude factor
+        final double unitNx, unitNz;
         TentacleXZCache(double unitNx, double unitNz) { this.unitNx = unitNx; this.unitNz = unitNz; }
     }
 
@@ -278,12 +231,10 @@ public class UpperIslandGenerator {
 
 
     private double[][] buildTentacles(int cx, int cz, int capBaseY) {
-        // Тип закрутки — детерминированный хэш от координат центра.
-        // Три ветки: каждый третий остров получает свой тип.
         long typeHash = (long) cx * 374761393L ^ (long) cz * 668265263L;
         typeHash ^= (typeHash >>> 13);
         typeHash *= 0x9E3779B97F4A7C15L;
-        int spiralType = (int) Math.abs(typeHash % 3); // 0, 1 или 2
+        int spiralType = (int) Math.abs(typeHash % 3);
 
         double[][] result = new double[tentacleCount][];
         for (int i = 0; i < tentacleCount; i++) {
@@ -309,18 +260,17 @@ public class UpperIslandGenerator {
                     cx * 0.07 + i * 41, cz * 0.07 + i * 59) + 1.0) * 0.4;
 
             result[i] = new double[]{
-                    rootX, rootZ,           // [0,1] корень щупальца (XZ)
-                    dirX,  dirZ,            // [2,3] направление изгиба
-                    length,                 // [4]   длина
-                    TENTACLE_BASE_R,        // [5]   базовый радиус
-                    spiralType,             // [6]   тип закрутки (0/1/2)
-                    spiralStrength          // [7]   сила закрутки
+                    rootX, rootZ,
+                    dirX,  dirZ,
+                    length,
+                    TENTACLE_BASE_R,
+                    spiralType,
+                    spiralStrength
             };
         }
         return result;
     }
 
-    /** Центр и радиус сечения щупальца на доле длины {@code s} → {@code out = [centerX, centerZ, radius]}. */
     private void tentacleCircle(double[] t, double s, double[] out) {
         double rootX = t[0], rootZ = t[1];
         double dirX = t[2], dirZ = t[3];
@@ -345,10 +295,6 @@ public class UpperIslandGenerator {
         out[2] = baseR + (TENTACLE_TIP_R - baseR) * s;
     }
 
-    /**
-     * LOD: Y-диапазоны {@code [min, max]} щупалец острова {@code d} в колонке (wx, wz), по одному на
-     * щупальце, или {@code null}. Те же формулы, что в {@link #fillTentaclesDirect}.
-     */
     public List<int[]> getTentacleYRanges(int wx, int wz, IslandData d) {
         int capBaseY = d.bottomY + d.height() / 3;
         int floorY = Math.max(LAYER_MIN_Y - tentacleMaxLen, -64);
@@ -356,7 +302,6 @@ public class UpperIslandGenerator {
         List<int[]> result = null;
 
         for (double[] t : d.tentacleData) {
-            // Центр сечения не уходит от корня дальше 2·bend (спираль), плюс радиус у основания.
             double reach = tentacleBend * 2.0 + t[5] + 1.0;
             if (Math.abs(wx - t[0]) > reach || Math.abs(wz - t[1]) > reach) continue;
 
@@ -408,7 +353,6 @@ public class UpperIslandGenerator {
                 int minBz = (int) Math.floor(centerZ - tentR);
                 int maxBz = (int) Math.ceil(centerZ + tentR);
 
-                // Отсекаем круг, если он вне текущего чанка
                 if (maxBx < baseX || minBx > chunkMaxX || maxBz < baseZ || minBz > chunkMaxZ) {
                     continue;
                 }
@@ -449,14 +393,13 @@ public class UpperIslandGenerator {
             return d.bottomY - 1;
         }
 
-        // Бинарный поиск: наибольший Y где isCapSolid = true
         int lo = capBaseY, hi = d.topY;
         while (lo < hi) {
             int mid = (lo + hi + 1) >>> 1;
             if (isCapSolid(mid, capBaseY, d.topY, d.radius, colDistSq)) lo = mid;
             else hi = mid - 1;
         }
-        return lo; // lo уже гарантированно solid (нижняя граница поиска), верхний Y+1 по построению бинарного поиска не solid
+        return lo;
     }
 
     public int getCapBottomY(int wx, int wz, IslandData d) {
@@ -470,9 +413,6 @@ public class UpperIslandGenerator {
             return d.topY + 1;
         }
 
-        // capBaseY уже solid (проверено выше) — купол в этой колонке всегда
-        // начинается ровно с capBaseY (isCapSolid отсекает wy < capBaseY
-        // безусловно), так что нижняя граница не требует поиска.
         return capBaseY;
     }
 

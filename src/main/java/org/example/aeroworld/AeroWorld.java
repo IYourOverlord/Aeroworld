@@ -23,26 +23,12 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Rotation;
 import org.slf4j.Logger;
 
-/**
- * AeroWorld — Multi-layer world generation mod.
- *
- * Layer structure:
- *  Layer 1 (Y -64 →   50) : Surface world, vanilla-like terrain with ravines
- *  Layer 2 (Y 300 →  400) : Lower sky islands  ← танки, орудия
- *  Layer 3 (Y 1000→ 1100) : High sky islands   (в разработке)
- *  Layer 4 (Y 2000→ 2100) : Upper sky islands  (в разработке)
- */
 @Mod(AeroWorld.MOD_ID)
 public class AeroWorld {
 
     public static final String MOD_ID = "aeroworld";
     public static final Logger LOGGER  = LogUtils.getLogger();
 
-    /**
-     * Планировщик структур Layer 2. Singleton — живёт на всё время работы мода.
-     * Seed прокидывается позже через {@code AeroWorldChunkGenerator.initializeWithSeed()}.
-     * Static — chunk generator (создаётся через codec) получает ссылку без инъекции.
-     */
     public static IslandStructureScheduler structureScheduler;
 
     public AeroWorld(IEventBus modEventBus, ModContainer modContainer) {
@@ -50,78 +36,46 @@ public class AeroWorld {
         AeroWorldConfig.register(modContainer);
         AeroRegistries.register(modEventBus);
 
-        // Scheduler создаётся сразу; реальный seed будет задан в AeroWorldChunkGenerator
         structureScheduler = new IslandStructureScheduler();
 
-        // Регистрация структур в PhysicalStructures после полной загрузки модов
         modEventBus.addListener(this::onLoadComplete);
 
-        // Инвалидация size-кеша при /reload (смена датапаков)
         NeoForge.EVENT_BUS.addListener(this::onAddReloadListeners);
 
-        // Заполняет AeroBiomeRegistryCache полным реестром биомов (включая
-        // клоны aeroworld:* без руды) сразу после старта сервера — до того,
-        // как начнётся генерация хотя бы одного чанка.
         NeoForge.EVENT_BUS.addListener(AeroBiomeRegistryCache::onServerAboutToStart);
         NeoForge.EVENT_BUS.addListener(AeroBiomeRegistryCache::onServerStopped);
 
-        // Game-bus слушатели
         NeoForge.EVENT_BUS.register(new ProximityTriggerHandler());
         NeoForge.EVENT_BUS.register(new SpawnerProximityHandler());
         NeoForge.EVENT_BUS.register(new ShorelineWaveHandler());
         NeoForge.EVENT_BUS.register(AeroStructureListener.class);
 
-        // /aeroworld forcePlacePending — принудительный спавн всех structures в очереди
-        // (нужно вызывать после прегенерации Chunky/C2ME и ДО импорта в Voxy/любой LOD-рендерер)
         NeoForge.EVENT_BUS.addListener(AeroWorldCommands::register);
 
-        // Снимок позиций игроков для DH world-gen потоков (гибридная прогрузка)
         NeoForge.EVENT_BUS.addListener(org.example.aeroworld.worldgen.dh.AeroPlayerAnchors::onLevelTick);
 
-        // Distant Horizons SeedGen override registration
         org.example.aeroworld.worldgen.dh.AeroSeedWorldGenBinding.registerIfDhPresent();
     }
 
-    // ── Регистрация структур в PhysicalStructures ─────────────────────────────
 
-    /**
-     * Вызывается после того как все моды завершили инициализацию.
-     * К этому моменту PhysicalStructures уже зарегистрировал свои JSON-структуры,
-     * и мы можем безопасно добавить/переопределить наши.
-     */
     private void onLoadComplete(FMLLoadCompleteEvent event) {
         registerAeroStructures();
     }
 
-    /**
-     * Регистрирует все физические структуры AeroWorld в PhysicalStructures.
-     *
-     * <p>Используем {@link PhysicalStructures#registerStructure} с явным
-     * {@code assembleDelayTicks=40} — это даёт Sable 2 секунды на инициализацию
-     * sub-level после того как блоки поставлены в мир. Без задержки Sable иногда
-     * не успевает обработать чанк и assembly завершается с пустым sub-level.</p>
-     */
     private static void registerAeroStructures() {
-        // tank_11 — бронетанк на островах Layer 2 (обычная vanilla NBT-структура)
         safeRegister(new PhysicalStructureDefinition(
                 ResourceLocation.fromNamespaceAndPath("physical_structures", "tank21"),
                 ResourceLocation.fromNamespaceAndPath("physical_structures", "structures/tank21.nbt"),
                 Rotation.NONE,
-                20 // 1 секунда задержки перед Sable-сборкой
+                20
         ));
 
-        // HAUL-01.excraft (грузовой модуль на Layer 3) — весь код удалён
-        // (регистрация, диагностика окружения, Layer3StructurePlacer) по
-        // прямому запросу пользователя. Файлы blueprints/HAUL-01.excraft и
-        // blueprints_reference/HAUL-01.excraft на диске не тронуты.
 
     }
 
-    /** Регистрирует структуру, логируя ошибки без падения. */
     private static void safeRegister(PhysicalStructureDefinition def) {
         try {
             if (PhysicalStructures.isRegistered(def.id())) {
-                // Уже зарегистрирована (например, JSON-файл из датапака) — пропускаем
             } else {
                 PhysicalStructures.registerStructure(def);
             }
@@ -130,12 +84,8 @@ public class AeroWorld {
         }
     }
 
-    // ── Reload listener ───────────────────────────────────────────────────────
 
     private void onAddReloadListeners(AddReloadListenerEvent event) {
-        // При /reload датапаков PhysicalStructures перечитывает JSON-файлы.
-        // Наши runtime-регистрации защищены от удаления (registerRuntime),
-        // но кеш размеров NBT нужно сбросить — файлы могли измениться.
         StructureSizeCache.invalidate();
     }
 }

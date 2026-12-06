@@ -25,10 +25,6 @@ import org.slf4j.Logger;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 
-/**
- * Layer1TerrainGenerator — кастомная генерация рельефа и поверхности для Layer 1 (-64..300).
- * Заменяет ванильный NoiseBasedChunkGenerator для рельефа, сохраняя детерминированность от seed.
- */
 public class Layer1TerrainGenerator {
 
     public static final int SEA_LEVEL = 0;
@@ -56,7 +52,6 @@ public class Layer1TerrainGenerator {
     private static final BlockState BS_TUFF = Blocks.TUFF.defaultBlockState();
     private static final BlockState BS_ANDESITE = Blocks.ANDESITE.defaultBlockState();
 
-    // Цветная терракота для elevation bands бэдлендов
     private static final BlockState BS_ORANGE_TERRACOTTA = Blocks.ORANGE_TERRACOTTA.defaultBlockState();
     private static final BlockState BS_YELLOW_TERRACOTTA = Blocks.YELLOW_TERRACOTTA.defaultBlockState();
     private static final BlockState BS_BROWN_TERRACOTTA = Blocks.BROWN_TERRACOTTA.defaultBlockState();
@@ -64,13 +59,8 @@ public class Layer1TerrainGenerator {
     private static final BlockState BS_LIGHT_GRAY_TERRACOTTA = Blocks.LIGHT_GRAY_TERRACOTTA.defaultBlockState();
     private static final BlockState BS_RED_TERRACOTTA = Blocks.RED_TERRACOTTA.defaultBlockState();
 
-    /** Глубина замены поверхности для бэдлендов (вместо стандартных 3 блоков). */
     private static final int BADLANDS_DEPTH = 15;
 
-    /**
-     * Детерминированный паттерн цветных полос терракоты по Y (32 элемента, зацикленный).
-     * Приближение к ванильному бэдлендсу без шумовой деформации.
-     */
     private static final BlockState[] BADLANDS_BANDS = {
             BS_TERRACOTTA,            BS_TERRACOTTA,
             BS_ORANGE_TERRACOTTA,     BS_ORANGE_TERRACOTTA,
@@ -90,9 +80,6 @@ public class Layer1TerrainGenerator {
             BS_RED_TERRACOTTA,        BS_TERRACOTTA,
     };
 
-    /**
-     * Паттерн горных прожилок по Y для STONY/KARST биомов (16 элементов, зацикленный).
-     */
     private static final BlockState[] STONY_BANDS = {
             BS_STONE,    BS_STONE,    BS_STONE,    BS_CALCITE,
             BS_STONE,    BS_STONE,    BS_TUFF,     BS_STONE,
@@ -100,9 +87,6 @@ public class Layer1TerrainGenerator {
             BS_TUFF,     BS_STONE,    BS_STONE,    BS_STONE,
     };
 
-    /**
-     * Паттерн полос плато {@code ashen_plateau} по Y (16 элементов, зацикленный): stone / tuff / andesite / basalt.
-     */
     private static final BlockState[] STRATA_BANDS = {
             BS_STONE,    BS_STONE,    BS_ANDESITE, BS_TUFF,
             BS_STONE,    BS_BASALT,   BS_STONE,    BS_ANDESITE,
@@ -110,17 +94,14 @@ public class Layer1TerrainGenerator {
             BS_BASALT,   BS_STONE,    BS_ANDESITE, BS_STONE,
     };
 
-    /** Возвращает блок цветной терракоты по Y-координатному паттерну бэдлендов. */
     public static BlockState getBadlandsBand(int y) {
         return BADLANDS_BANDS[(y & 0x7FFF_FFFF) % BADLANDS_BANDS.length];
     }
 
-    /** Возвращает блок горных прожилок по Y-координатному паттерну. */
     public static BlockState getStoneskyBand(int y) {
         return STONY_BANDS[(y & 0x7FFF_FFFF) % STONY_BANDS.length];
     }
 
-    /** Возвращает блок полос плато по Y-координатному паттерну (stone / tuff / andesite / basalt). */
     public static BlockState getStrataBand(int y) {
         return STRATA_BANDS[(y & 0x7FFF_FFFF) % STRATA_BANDS.length];
     }
@@ -153,38 +134,22 @@ public class Layer1TerrainGenerator {
             Blocks.HORN_CORAL_FAN.defaultBlockState()
     };
 
-    /** Плоское дно глубокого озера (там ставится океанический монумент). */
     public static final int DEEP_LAKE_FLOOR_Y = -50;
-    /** Высота, выше которой рельеф считается «горным» и сжимается в долине реки (верх обычной равнины). */
     private static final double VALLEY_BASE_Y = 8.0;
-    /** Доля горного рельефа, остающаяся у самого русла (0 = ровно до VALLEY_BASE_Y). */
     private static final double VALLEY_MIN_ALLOW = 0.15;
-    /** Сила глубокого озера, выше которой колонка получает биом {@code deep_lake}. */
     private static final double DEEP_LAKE_BIOME_THRESHOLD = 0.5;
-    /** Глубокое озеро считается настоящим, если дно реально не выше этой отметки (на горах чаша гасится). */
     private static final int DEEP_LAKE_MIN_DEPTH = 15;
 
     public static final int CAVE_BOTTOM_Y = -50;
     public static final int CAVE_TOP_Y = -25;
-    private static final double CAVE_MID_Y = (CAVE_TOP_Y + CAVE_BOTTOM_Y) / 2.0; // -37.5
+    private static final double CAVE_MID_Y = (CAVE_TOP_Y + CAVE_BOTTOM_Y) / 2.0;
 
-    // ── Lush-полость внутри гор ───────────────────────────────────────────────────────────────────────────
-    /** Нет полости в колонке (влезает в short, чтобы лежать в {@link Layer1ColumnCache} без пересчёта). */
     public static final int LUSH_NONE = Short.MIN_VALUE;
-    /**
-     * Гора: полость есть, только если поверхность самой колонки И её четырёх соседей по сторонам не ниже этой
-     * отметки. Холмы и равнины (до ~35) остаются сплошными.
-     */
     public static final int LUSH_MIN_SURFACE = 36;
-    /** Толщина верхней корки горы: верхний блок поверхности плюс один подповерхностный. */
     public static final int LUSH_CRUST = 2;
-    /** Нижняя отметка пола полости; пол лежит на {@code LUSH_FLOOR_BASE .. LUSH_FLOOR_BASE + LUSH_FLOOR_RANGE - 1}. */
     public static final int LUSH_FLOOR_BASE = 12;
-    /** Число ступеней террас (шаг ступени 1 блок: по ним можно ходить). */
     public static final int LUSH_FLOOR_RANGE = 9;
-    /** Уровень воды в бассейнах: пол ниже него затоплен до этой отметки включительно. */
     public static final int LUSH_WATER_Y = 15;
-    /** Максимальная длина лианы. */
     private static final int LUSH_VINE_MAX = 9;
 
     private static final BlockState BS_MOSS_BLOCK = Blocks.MOSS_BLOCK.defaultBlockState();
@@ -197,41 +162,29 @@ public class Layer1TerrainGenerator {
     private static final BlockState BS_AZALEA = Blocks.AZALEA.defaultBlockState();
     private static final BlockState BS_FLOWERING_AZALEA = Blocks.FLOWERING_AZALEA.defaultBlockState();
     private static final BlockState BS_LILY_PAD = Blocks.LILY_PAD.defaultBlockState();
-    /** Светящийся лишайник на полу (грань DOWN: крепится к блоку под ним), свет 7. */
     private static final BlockState BS_GLOW_LICHEN_FLOOR = Blocks.GLOW_LICHEN.defaultBlockState()
             .setValue(MultifaceBlock.getFaceProperty(Direction.DOWN), true);
-    /** Тело лианы с ягодами (светятся). */
     public static final BlockState BS_VINE_PLANT_BERRIES = Blocks.CAVE_VINES_PLANT.defaultBlockState()
             .setValue(BlockStateProperties.BERRIES, true);
     private static final BlockState BS_VINE_PLANT_BARE = Blocks.CAVE_VINES_PLANT.defaultBlockState()
             .setValue(BlockStateProperties.BERRIES, false);
-    /** Кончик лианы с ягодами; возраст 25 останавливает дальнейший рост. */
     private static final BlockState BS_VINE_HEAD_BERRIES = Blocks.CAVE_VINES.defaultBlockState()
             .setValue(BlockStateProperties.BERRIES, true)
             .setValue(BlockStateProperties.AGE_25, 25);
 
-    // ── Сенот (провал с озером) в биоме jungle ───────────────────────────────────────────────────────────
-    /** Размер ячейки сетки: в каждой не больше одного сенота. */
     private static final Logger LOGGER = LogUtils.getLogger();
 
     private static final int CENOTE_CELL = 512;
-    /** Отступ центра от края ячейки (больше радиуса + волны + запаса), чтобы шахта не вышла за ячейку. */
     private static final int CENOTE_MARGIN = 32;
-    /** Доля ячеек джунглей, в которых есть сенот. */
     private static final double CENOTE_CHANCE = 1;
     private static final int CENOTE_RADIUS_MIN = 9;
     private static final int CENOTE_RADIUS_RANGE = 5;
-    /** Кольцо вокруг шахты: самая низкая точка не ниже CENOTE_MIN_RIM, перепад не больше CENOTE_MAX_SPREAD (срез шара лежит на самой высокой точке, поэтому земли над шаром не больше перепада). */
     private static final int CENOTE_MIN_RIM = 2;
     private static final int CENOTE_MAX_SPREAD = 1;
-    /** Низ глиняной оболочки не ниже потолка гигантской пещеры + 1 (иначе вода шара граничит с пустотой пещеры). */
     private static final int CENOTE_FLOOR_MIN = CAVE_TOP_Y + 4;
-    /** Сколько случайных мест в ячейке пробуем, прежде чем отказаться. */
     private static final int CENOTE_TRIES = 64;
-    /** Радиус (от радиуса шахты) каменного кольца вокруг неё, где lush-полость горы не вырезается. */
     private static final int CENOTE_PILLAR = 5;
     private static final int CENOTE_CACHE_LIMIT = 4096;
-    /** Доли колонок дна под морской огурец и морскую траву, доля колонок потолка под сталактит. */
     private static final double CENOTE_PICKLE_CHANCE = 0.08;
     private static final double CENOTE_SEAGRASS_CHANCE = 0.30;
     private static final double CENOTE_DRIPSTONE_CHANCE = 0.25;
@@ -268,7 +221,6 @@ public class Layer1TerrainGenerator {
         this.caveLushNoise    = new AeroNoise(seed ^ 0x2468ACE0L);
         this.lushFloorNoise   = new AeroNoise(seed ^ 0x6D2B79F5L);
         this.lushVineNoise    = new AeroNoise(seed ^ 0x3C6EF372L);
-        // Реальные чанки читают источник биомов из поля ChunkGenerator (сид по умолчанию), см. BIOME_SYNC.
         long biomeSeed = AeroWorldChunkGenerator.BIOME_SYNC ? seed : AeroBiomeSource.DEFAULT_SEED;
         this.cenoteTempNoise  = new AeroNoise(biomeSeed ^ AeroBiomeSource.TEMP_SALT);
         this.cenoteHumidNoise = new AeroNoise(biomeSeed ^ AeroBiomeSource.HUMID_SALT);
@@ -284,11 +236,6 @@ public class Layer1TerrainGenerator {
         return seed;
     }
 
-    /**
-     * 16 кэшей на поток, слот = (x & 3, z & 3): любые 4x4 соседних чанка (батч DH, окно 3x3) без конфликтов. DH гонит
-     * {@code fillFromNoise} по всему окну, затем {@code buildSurface} по тому же окну на том же потоке; с одним слотом каждый
-     * чанк считал ~27 октав шума на 256 колонок (+ реки, сенот, пещеры) дважды. Кэш чанка считается чистой функцией сида.
-     */
     private final ThreadLocal<Layer1ColumnCache[]> columnCache =
             ThreadLocal.withInitial(() -> new Layer1ColumnCache[16]);
 
@@ -297,7 +244,7 @@ public class Layer1TerrainGenerator {
         int slot = ((chunkX & 3) << 2) | (chunkZ & 3);
         Layer1ColumnCache cache = ring[slot];
         if (cache == null) cache = ring[slot] = new Layer1ColumnCache();
-        cache.initForChunk(chunkX, chunkZ, this); // тот же чанк в слоте: возвращается сразу
+        cache.initForChunk(chunkX, chunkZ, this);
         return cache;
     }
 
@@ -313,11 +260,6 @@ public class Layer1TerrainGenerator {
         return Math.min(bottom, (int) Math.floor(CAVE_MID_Y - 3));
     }
 
-    /**
-     * Сенот ячейки, содержащей колонку, или {@link AeroCenote#ABSENT}. Чистая функция seed и координат (рельеф, биом),
-     * поэтому реальные чанки и LOD видят один и тот же провал.
-     * <p>ponytail: кэш ячеек сбрасывается целиком при переполнении ({@link #CENOTE_CACHE_LIMIT}); апгрейд - LRU.
-     */
     public AeroCenote cenoteAt(int wx, int wz) {
         int gx = Math.floorDiv(wx, CENOTE_CELL);
         int gz = Math.floorDiv(wz, CENOTE_CELL);
@@ -331,16 +273,10 @@ public class Layer1TerrainGenerator {
         return c;
     }
 
-    /** Профиль колонки сенота (см. {@link AeroCenote#column}) или null, если колонка вне сенота. */
     public AeroCenote.Column cenoteColumn(int wx, int wz) {
         return cenoteAt(wx, wz).column(wx, wz);
     }
 
-    /**
-     * Колонка над шаром сенота или в каменном кольце вокруг него: lush-полость горы здесь не вырезается, иначе вода
-     * озера граничила бы с воздухом полости. Джунгли лежат и на горах (поверхность >= LUSH_MIN_SURFACE), поэтому сенот
-     * там стоит каменным столбом внутри полости.
-     */
     public boolean cenoteBuffer(int wx, int wz) {
         AeroCenote c = cenoteAt(wx, wz);
         if (c.radius() == 0) return false;
@@ -349,7 +285,6 @@ public class Layer1TerrainGenerator {
         return dx * dx + dz * dz <= reach * reach;
     }
 
-    /** Колонка земли у края отверстия (случайный угол) с соседом-отверстием: туда ставится источник воды. */
     private AeroCenote withWaterSpot(AeroCenote c, long h) {
         int open = (int) Math.ceil(Math.sqrt(c.openingRadius2()));
         double a0 = ((h >>> 11) & 0xFFFF) / 65536.0 * 2 * Math.PI;
@@ -375,7 +310,6 @@ public class Layer1TerrainGenerator {
         long h = lushHash(gx, gz, 0x0CE07E01L);
         if (((h >>> 11) & 0xFFFF) / 65536.0 >= CENOTE_CHANCE) return AeroCenote.ABSENT;
         int span = CENOTE_CELL - 2 * CENOTE_MARGIN;
-        // Несколько кандидатов на ячейку: берём первый в джунглях на ровном низком месте (горы обходим).
         for (int i = 0; i < CENOTE_TRIES; i++) {
             long h1 = lushHash(gx, gz, 0x7E57A000L + i);
             long h2 = lushHash(gz, gx, 0x5A17B0C3L + i);
@@ -383,7 +317,6 @@ public class Layer1TerrainGenerator {
             int cz = gz * CENOTE_CELL + CENOTE_MARGIN + (int) (((h2 >>> 27) & 0xFFFF) % span);
             int r = CENOTE_RADIUS_MIN + (int) (((h2 >>> 43) & 0xFFFF) % CENOTE_RADIUS_RANGE);
             if (!isJungle(cx, cz)) continue;
-            // Центр, кольцо по краю отверстия и кольцо у экватора шара.
             AeroCenote probe = new AeroCenote(cx, cz, r, 0);
             int opening = (int) Math.ceil(Math.sqrt(probe.openingRadius2()));
             int min = getHeight(cx, cz), max = min;
@@ -395,7 +328,6 @@ public class Layer1TerrainGenerator {
                 max = Math.max(max, y);
             }
             if (min < CENOTE_MIN_RIM || max - min > CENOTE_MAX_SPREAD) continue;
-            // Центр шара (= уровень воды): срез на 9/10 радиуса выше центра лежит на самой высокой точке, шар заменяет собой землю.
             int waterY = max - probe.cutHeight();
             if (waterY - r < CENOTE_FLOOR_MIN) continue;
             LOGGER.info("[Cenote] cell ({},{}) accepted on try {}: centre ({},{}) r={} waterY={} rimMin={} rimMax={}",
@@ -405,12 +337,6 @@ public class Layer1TerrainGenerator {
         return AeroCenote.ABSENT;
     }
 
-    /**
-     * Биом джунглей в точке по той же карте, что у реальных чанков и LOD: без {@code BIOME_SYNC} это поле
-     * {@code ChunkGenerator} (сид по умолчанию, реальными из рельефа остаются только слои {@code biomeOverlay}), с
-     * {@code BIOME_SYNC} источник настроен сидом мира и Layer1, поэтому берём всё реальное (overlay = null).
-     * Формула общая с источником биомов ({@link AeroBiomeSource#resolveFieldBiomeAt}).
-     */
     private boolean isJungle(int wx, int wz) {
         double qx = (wx >> 2) << 2;
         double qz = (wz >> 2) << 2;
@@ -420,20 +346,10 @@ public class Layer1TerrainGenerator {
         return "jungle".equals(AeroBiomeSource.resolveFieldBiomeAt(this, overlay, qx, qz, temp, humid));
     }
 
-    /**
-     * Верхний воздушный блок lush-полости, если все пять точек (колонка и четыре соседа по сторонам) не ниже
-     * {@link #LUSH_MIN_SURFACE}; иначе {@link #LUSH_NONE}. Принимает минимум поверхности по этим пяти точкам.
-     * Минимум по соседям гарантирует, что воздух полости никогда не касается наружного воздуха (корка не
-     * прорывается на крутых склонах): воздух ниже {@code min - LUSH_CRUST - 1}, под ним слой мха.
-     */
     public static int lushAirTopFromMin(int minSurface) {
         return minSurface >= LUSH_MIN_SURFACE ? minSurface - LUSH_CRUST - 1 : LUSH_NONE;
     }
 
-    /**
-     * Верх полости в колонке без кэша (LOD, getBaseColumn). Соседей считает только для колонок, уже прошедших
-     * порог горы, и бросает счёт при первом же соседе ниже порога.
-     */
     public int lushAirTop(int wx, int wz, int surfaceY) {
         if (surfaceY < LUSH_MIN_SURFACE || cenoteBuffer(wx, wz)) return LUSH_NONE;
         int m = surfaceY;
@@ -447,23 +363,16 @@ public class Layer1TerrainGenerator {
         return lushAirTopFromMin(m);
     }
 
-    /** Верхний блок пола полости (террасы шагом 1 блок на {@code LUSH_FLOOR_BASE..+LUSH_FLOOR_RANGE-1}). */
     public int lushFloorY(int wx, int wz) {
         double n = lushFloorNoise.fbm2D(wx * 0.022, wz * 0.022, 3, 2.0, 0.5);
         double t = Math.max(0.0, Math.min(0.999, 0.5 + n * 1.1));
         return LUSH_FLOOR_BASE + (int) (t * LUSH_FLOOR_RANGE);
     }
 
-    /** Пол затоплен: сверху глина и вода до {@link #LUSH_WATER_Y}. */
     public static boolean lushIsWet(int floorY) {
         return floorY < LUSH_WATER_Y;
     }
 
-    /**
-     * Длина лианы под мхом (0 = нет лианы). Детерминирована от seed и колонки, поэтому реальные чанки и LOD
-     * получают одно и то же. Лианы растут пятнами (низкочастотный шум задаёт густоту), длина 1..9, не короче
-     * свободного места над водой или полом.
-     */
     public int lushVineLength(int wx, int wz, int airTop, int floorY) {
         int room = airTop - Math.max(floorY, LUSH_WATER_Y) - 1;
         if (room <= 0) return 0;
@@ -485,51 +394,27 @@ public class Layer1TerrainGenerator {
         return h;
     }
 
-    /**
-     * Проверяет, находится ли точка внутри полости гигантской пещеры (не под водой).
-     */
     public boolean isCaveAir(int wx, int y, int wz, int surfaceY) {
         if (surfaceY < SEA_LEVEL) return false;
         return y >= computeCaveBottom(wx, wz) && y <= computeCaveTop(wx, wz);
     }
 
-    /**
-     * Континентальность: от -1.0 до +1.0.
-     * < -0.15 = океан, -0.15..0.0 = побережье/пляж, > 0.0 = суша.
-     */
     public double getContinentality(double wx, double wz) {
         return continentNoise.fbm2D(wx * 0.0008, wz * 0.0008, 4, 2.0, 0.5);
     }
 
-    /**
-     * Эрозия: от -1.0 до +1.0.
-     * < -0.3 = горы/пики, -0.3..0.2 = холмы, > 0.2 = равнины/плато.
-     */
     public double getErosion(double wx, double wz) {
         return erosionNoise.fbm2D(wx * 0.0015, wz * 0.0015, 3, 2.0, 0.5);
     }
 
-    /**
-     * Вычисляет высоту поверхности (твёрдого грунта) в координатах (wx, wz).
-     * Стандартная суша: в диапазоне Y от 2 до 18..20.
-     * Океаны: от -50 до -1.
-     * Горы (низкая эрозия): могут подниматься выше Y=20 (до 60..120+).
-     */
     public int getHeight(int wx, int wz) {
         return height(wx, wz, true, null);
     }
 
-    /**
-     * То же, что {@link #getHeight(int, int)}, и заодно {@code plateauOut[0]}: колонка на плато по рельефу (маска + суша +
-     * вне хребтов), без учёта температуры. Континентальность, хребет и маска берутся те, что уже посчитала высота, отдельного
-     * прохода по шуму нет. Реальные чанки берут биом из экземпляра-поля {@code ChunkGenerator}, где Layer1 не применён и
-     * плато всегда 0, поэтому поверхность плато ({@link SurfaceType#STRATA}) выбирается по этой маске, а не по биому чанка.
-     */
     public int getHeight(int wx, int wz, boolean[] plateauOut) {
         return height(wx, wz, true, plateauOut);
     }
 
-    /** Высота без мостов плато: дно каньона под мостом (нужно для пустоты под ним). */
     public int getHeightNoBridge(int wx, int wz) {
         return height(wx, wz, false, null);
     }
@@ -547,23 +432,15 @@ public class Layer1TerrainGenerator {
         double continentalRise = smoothstep(0.0, 0.70, continentality) * 11.0;
         double mountainness = smoothstep(0.0, 0.55, -erosion);
 
-        // Ridged multifractal: each octave is folded (1 - |noise|) and squared before
-        // summing, so instead of one smooth low-frequency bump we get many separate,
-        // steep-sided peaks and ridgelines with real valleys between them, at a scale
-        // comparable to vanilla mountains (roughly 80-160 blocks peak-to-peak).
         double ridged = ridgedMultifractal(heightNoise, wx * 0.010, wz * 0.010, 6, 2.05, 0.55);
-        double ridgedSharp = ridged * ridged * ridged; // narrows summits, widens the base
+        double ridgedSharp = ridged * ridged * ridged;
 
-        // High-frequency talus/rock texture, confined to slopes that are already
-        // mountainous, so plains and hills stay smooth.
         double talus = ridgedMultifractal(detailNoise, wx * 0.045, wz * 0.045, 4, 2.1, 0.5)
                 * mountainness * ridged;
 
         double land = 3.0 + continentalRise + mountainness * 130.0 * ridgedSharp
                 + macro * 4.0 + detail * 1.5 + talus * 10.0;
 
-        // Rare continent-scale ridge systems. The ridge field is sampled in world
-        // coordinates and blended by continentality, so it cannot create chunk seams.
         double ridge = getRidgeStrength(wx, wz);
         double ridgeLandMask = smoothstep(0.04, 0.22, continentality);
         land += ridgeLandMask * ridge * (92.0 + 34.0 * ridgedSharp);
@@ -572,9 +449,6 @@ public class Layer1TerrainGenerator {
         height = lerp(height, beach, smoothstep(-0.20, -0.02, continentality));
         height = lerp(height, land, smoothstep(-0.06, 0.10, continentality));
 
-        // Долины рек: рельеф над базовой равниной ограничен расстоянием до русла (AeroRiverNetwork.Sample.valley:
-        // 0 у русла, 1 за пределами долины). Горы отступают от реки, долина образуется сама. Идёт до плато и до
-        // вырезания русла: ниже подножия lowland уже не гасит реку, и она доходит дальше в предгорья.
         AeroRiverNetwork.Sample net = rivers.sample(wx, wz, continentality);
         if (net.valley() < 1.0) {
             double relief = height - VALLEY_BASE_Y;
@@ -583,8 +457,6 @@ public class Layer1TerrainGenerator {
             }
         }
 
-        // Плато ashen_plateau: кайма из плит (подъём + террасы шагом 6) и каньон в центре. До рек: на плато высота > 50,
-        // lowland гасит реки сам. Маска берётся из getPlateauMask, той же функции, что выбирает биом.
         double plateauMask = 0.0;
         if (PlateauTerrace.gate(continentality, ridge) > 0.0) {
             double pn = plateauNoise.fbm2D(wx * PlateauTerrace.NOISE_FREQ, wz * PlateauTerrace.NOISE_FREQ, 3, 2.0, 0.5);
@@ -593,14 +465,9 @@ public class Layer1TerrainGenerator {
         }
         if (plateauOut != null) plateauOut[0] = PlateauTerrace.isPlateauBiome(plateauMask, continentality, ridge, 0.0);
 
-        // Реки и озёра: сеть стекает к океану и озёрам (AeroRiverNetwork), русла и чаши уходят под уровень моря,
-        // воду доливает обычная заливка. В горах и на высокой суше реки гасятся: они кончаются у подножия, а не
-        // прорезают каньоны. Маска побережья не нужна: min() никогда не поднимает дно океана.
         double lowland = 1.0 - smoothstep(20.0, 50.0, height);
         double riverBed = SEA_LEVEL - (5.0 + riverNoise.noise2D(wx * 0.018, wz * 0.018) * 0.5);
         height = lerp(height, Math.min(height, riverBed), net.river() * lowland);
-        // Глубокие озёра (доля сток-озёр, AeroRiverNetwork.DEEP_LAKE_SHARE): к обычной чаше -4..-12 добавляется
-        // плавная чаша deep^1.5 с плоским дном на DEEP_LAKE_FLOOR_Y (deep = 1 внутри 0.55 радиуса озера).
         double lakeDepth = 4.0 + 8.0 * net.lake()
                 + (SEA_LEVEL - DEEP_LAKE_FLOOR_Y - 12.0) * Math.pow(net.deep(), 1.5);
         double lakeBed = SEA_LEVEL - lakeDepth;
@@ -610,38 +477,24 @@ public class Layer1TerrainGenerator {
         return Math.max(MIN_Y + BEDROCK_LAYERS + 1, Math.min(220, finalHeight));
     }
 
-    /**
-     * Глубокое озеро в колонке: единая маска для биома {@code deep_lake} и монумента (иначе они разъедутся).
-     * Сила чаши {@code > 0.5} и дно реально глубокое (чаша не погашена горами).
-     */
     public boolean isDeepLake(int wx, int wz) {
         AeroRiverNetwork.Sample net = rivers.sample(wx, wz, getContinentality(wx, wz));
         if (net.deep() <= DEEP_LAKE_BIOME_THRESHOLD) return false;
         return getHeight(wx, wz) <= SEA_LEVEL - DEEP_LAKE_MIN_DEPTH;
     }
 
-    /** Колонка в русле реки (биом {@code river}): см. {@link AeroRiverNetwork#isChannel}. Дорогой getHeight зовётся только у реки. */
     public boolean isRiverChannel(int wx, int wz) {
         AeroRiverNetwork.Sample net = rivers.sample(wx, wz, getContinentality(wx, wz));
         return net.river() >= AeroRiverNetwork.RIVER_BIOME_MIN
                 && AeroRiverNetwork.isChannel(net.river(), net.lake(), getHeight(wx, wz), SEA_LEVEL);
     }
 
-    /**
-     * Центр глубокого озера в чанке: {@code {x, z}} или {@code null}. Центр отдаётся, только если дно там
-     * действительно на {@link #DEEP_LAKE_FLOOR_Y} (плоская чаша), иначе монументу не на чем стоять.
-     */
     public int[] getDeepLakeCentre(int chunkX, int chunkZ) {
         int[] c = rivers.deepLakeCentre(chunkX, chunkZ);
         if (c == null) return null;
         return getHeight(c[0], c[1]) <= DEEP_LAKE_FLOOR_Y + 1 ? c : null;
     }
 
-    /**
-     * Пустота под естественным мостом плато в колонке: {@code {floorY, topY}} (воздух от floorY + 1 до topY включительно,
-     * floorY это дно каньона) или {@code null}. Дорогой {@link #getHeightNoBridge} зовётся только на пересечении
-     * каньона с полосой моста.
-     */
     public int[] plateauBridgeVoid(int wx, int wz, int surfaceY) {
         double bridge = PlateauTerrace.bridgeAt(plateauNoise, wx, wz);
         if (bridge < PlateauTerrace.BRIDGE_VOID_MIN
@@ -651,36 +504,23 @@ public class Layer1TerrainGenerator {
                 ? new int[] {floorY, surfaceY - PlateauTerrace.DECK} : null;
     }
 
-    /**
-     * Маска плато 0..1: редкие пятна по {@code plateauNoise}, гаснет у берега и на хребтах.
-     * Единственный источник маски для {@link #getHeight} и {@code AeroBiomeSource}.
-     */
     public double getPlateauMask(int wx, int wz) {
         return getPlateauMask(wx, wz, getContinentality(wx, wz), getRidgeStrength(wx, wz));
     }
 
-    /** Поверхность плато: то же, что даёт биом {@code ashen_plateau}. */
     public static final BiomeSurfaceInfo PLATEAU_SURFACE = classifyPath("ashen_plateau");
 
-    /** То же, что {@link #getPlateauMask(int, int)}, но с уже посчитанными континентальностью и хребтом. */
     public double getPlateauMask(int wx, int wz, double continentality, double ridge) {
         if (PlateauTerrace.gate(continentality, ridge) <= 0.0) return 0.0;
         double n = plateauNoise.fbm2D(wx * PlateauTerrace.NOISE_FREQ, wz * PlateauTerrace.NOISE_FREQ, 3, 2.0, 0.5);
         return PlateauTerrace.mask(n, continentality, ridge);
     }
 
-    /** Returns the continuous ridge contribution used by terrain and biome selection. */
     public double getRidgeStrength(int wx, int wz) {
         double field = 1.0 - Math.abs(ridgeNoise.fbm2D(wx * 0.00125, wz * 0.00125, 4, 2.0, 0.5));
         return smoothstep(0.72, 0.90, field);
     }
 
-    /**
-     * Ridged multifractal noise: each octave is folded to a crease (1 - |noise|)
-     * and squared before accumulating, producing many separate sharp ridges/peaks
-     * with real valleys between them instead of a single smooth low-frequency bump.
-     * Returns a value in 0..1.
-     */
     private static double ridgedMultifractal(AeroNoise noise, double x, double z, int octaves, double lacunarity, double gain) {
         double sum = 0.0, amplitude = 0.5, frequency = 1.0, max = 0.0;
         for (int i = 0; i < octaves; i++) {
@@ -703,17 +543,11 @@ public class Layer1TerrainGenerator {
         return from + (to - from) * progress;
     }
 
-    /**
-     * Верхняя граница (включая воду) для WORLD_SURFACE_WG.
-     */
     public int getTopmostHeight(int wx, int wz) {
         int solid = getHeight(wx, wz);
         return Math.max(solid, SEA_LEVEL);
     }
 
-    /**
-     * Заполняет твёрдую толщу Layer 1 камнем/глубинным сланцем, бедроком и водой до sea_level.
-     */
     public void fillTerrain(ChunkWriter writer, int chunkX, int chunkZ) {
         Layer1ColumnCache cache = getColumnCache(chunkX, chunkZ);
         int startX = chunkX << 4;
@@ -734,30 +568,23 @@ public class Layer1TerrainGenerator {
                 int lushFloor = cache.lushFloor[idx];
                 AeroCenote.Column cenote = cache.cenote[idx];
 
-                // Бедрок на дне (0..4 слоя от MIN_Y)
                 for (int y = MIN_Y; y < MIN_Y + BEDROCK_LAYERS; y++) {
                     if (y == MIN_Y) {
                         writer.setBlockState(wx, y, wz, BS_BEDROCK);
                     } else {
-                        // Плавный переход бедрока
                         double r = detailNoise.noise2D(wx * 0.5, wz * 0.5 + y * 13.0);
                         writer.setBlockState(wx, y, wz, (r > 0.0) ? BS_BEDROCK : BS_DEEPSLATE);
                     }
                 }
 
-                // Каменная толща: deepslate ниже Y=0, stone выше Y=0
                 for (int y = MIN_Y + BEDROCK_LAYERS; y <= surfaceY; y++) {
-                    // Проверяем полость гигантской пещеры:
-                    // если это суша и точка попадает в пещеру, то блок не ставим (оставляем воздух)
                     if (hasCave && y >= caveBottom && y <= caveTop) {
                         continue;
                     }
-                    // Lush-полость в горе: воздух от пола до верхнего воздушного блока (мох/вода/декор ставит decorateLushCavity)
                     if (lushTop != LUSH_NONE && y > lushFloor && y <= lushTop) {
                         continue;
                     }
 
-                    // Сенот: пустота шара (воду и сталактиты ставит decorateCenote), вокруг неё глиняная оболочка
                     if (cenote != null) {
                         if (y >= cenote.airLo() && y <= cenote.airHi()) continue;
                         if (y >= cenote.clayLo() && y <= cenote.clayHi()) {
@@ -776,7 +603,6 @@ public class Layer1TerrainGenerator {
                     }
                 }
 
-                // Вода до SEA_LEVEL
                 if (surfaceY < SEA_LEVEL) {
                     for (int y = surfaceY + 1; y <= SEA_LEVEL; y++) {
                         writer.setBlockState(wx, y, wz, BS_WATER);
@@ -791,11 +617,6 @@ public class Layer1TerrainGenerator {
         decorateCenote(writer, chunkX, chunkZ, cache);
     }
 
-    /**
-     * Оформляет сенот: вода до {@code waterY} (центр шара), на дне морская трава и морские огурцы, с потолка свисают
-     * сталактиты. Глиняную оболочку ставит fillTerrain. Вода совпадает с LOD-моделью {@code AeroColumnModel};
-     * растения и сталактиты есть только в реальных чанках.
-     */
     private void decorateCenote(ChunkWriter writer, int chunkX, int chunkZ, Layer1ColumnCache cache) {
         int startX = chunkX << 4;
         int startZ = chunkZ << 4;
@@ -816,7 +637,6 @@ public class Layer1TerrainGenerator {
                     writer.setBlockState(wx, y, wz, BS_WATER);
                 }
 
-                // Дно: морская трава и морские огурцы на глине (нужны вода над блоком и глина под ним).
                 if (floorY < waterY) {
                     double fr = ((lushHash(wx, wz, 0x5EA64A55L) >>> 11) & 0xFFFF) / 65536.0;
                     if (fr < CENOTE_PICKLE_CHANCE) {
@@ -827,7 +647,6 @@ public class Layer1TerrainGenerator {
                     }
                 }
 
-                // Потолок: сталактит длиной 1..2 блока висит на глиняной оболочке (над водой есть воздух).
                 int ceilY = cn.airHi();
                 if (ceilY == AeroCenote.OPEN || ceilY <= waterY + 1 || ceilY >= cache.surfaceY[idx]) continue;
                 long dh = lushHash(wx, wz, 0x0D21B570L);
@@ -850,19 +669,12 @@ public class Layer1TerrainGenerator {
         }
     }
 
-    /** Сталактит (остриё вниз) заданной толщины. */
     private static BlockState dripstone(net.minecraft.world.level.block.state.properties.DripstoneThickness t) {
         return Blocks.POINTED_DRIPSTONE.defaultBlockState()
                 .setValue(PointedDripstoneBlock.TIP_DIRECTION, Direction.DOWN)
                 .setValue(PointedDripstoneBlock.THICKNESS, t);
     }
 
-    /**
-     * Оформляет lush-полость внутри гор (прототип Lush Caves): мох на своде с лианами со светящимися ягодами,
-     * пол террасами (мох на сухих, глина и вода в бассейнах), на сухих террасах трава, мховый ковёр, азалии и светящийся лишайник (вместо пустого воздуха),
-     * на воде кувшинки. Геометрия (потолок, пол, вода, длина лиан) берётся из тех же функций, что у LOD-модели
-     * {@code AeroColumnModel}; трава, ковёр, азалии и кувшинки есть только в реальных чанках (в LOD их нет).
-     */
     private void decorateLushCavity(ChunkWriter writer, int chunkX, int chunkZ, Layer1ColumnCache cache) {
         int startX = chunkX << 4;
         int startZ = chunkZ << 4;
@@ -878,10 +690,8 @@ public class Layer1TerrainGenerator {
                 if (airTop == LUSH_NONE) continue;
                 int floorY = cache.lushFloor[idx];
 
-                // Свод: сплошной слой мха сразу под коркой.
                 writer.setBlockState(wx, airTop + 1, wz, BS_MOSS_BLOCK);
 
-                // Пол и вода.
                 boolean wet = lushIsWet(floorY);
                 if (wet) {
                     writer.setBlockState(wx, floorY, wz, BS_CLAY);
@@ -893,18 +703,16 @@ public class Layer1TerrainGenerator {
                     writer.setBlockState(wx, floorY, wz, BS_MOSS_BLOCK);
                 }
 
-                // Лианы: тело с ягодами по жребию, кончик всегда с ягодами.
                 int vineLen = lushVineLength(wx, wz, airTop, floorY);
                 if (vineLen > 0) {
                     long vh = lushHash(wx, wz, 0x7F4A7C15L);
                     for (int i = 0; i < vineLen - 1; i++) {
-                        boolean berry = ((vh >>> i) & 3L) == 0L; // ~25% сегментов тела
+                        boolean berry = ((vh >>> i) & 3L) == 0L;
                         writer.setBlockState(wx, airTop - i, wz, berry ? BS_VINE_PLANT_BERRIES : BS_VINE_PLANT_BARE);
                     }
                     writer.setBlockState(wx, airTop - (vineLen - 1), wz, BS_VINE_HEAD_BERRIES);
                 }
 
-                // Растительность на полу (только реальные чанки).
                 double roll = (lushHash(wx, wz, 0x2545F491L) >>> 16 & 0xFFFF) / 65536.0;
                 if (wet) {
                     if (roll < 0.05) writer.setBlockState(wx, LUSH_WATER_Y + 1, wz, BS_LILY_PAD);
@@ -929,11 +737,6 @@ public class Layer1TerrainGenerator {
         }
     }
 
-    /**
-     * Декорирует свод гигантской пещеры под стилистику "пышных пещер":
-     * мох на потолочном камне, светящийся лишайник и свисающие пещерные лианы
-     * (с шансом светящихся ягод на конце) в полости под потолком.
-     */
     private void decorateCaveCeiling(ChunkWriter writer, int chunkX, int chunkZ, Layer1ColumnCache cache) {
         int startX = chunkX << 4;
         int startZ = chunkZ << 4;
@@ -954,7 +757,7 @@ public class Layer1TerrainGenerator {
                 int idx = xOffset | lz;
 
                 int surfaceY = cache.surfaceY[idx];
-                if (surfaceY < SEA_LEVEL) continue; // пещера только на суше
+                if (surfaceY < SEA_LEVEL) continue;
 
                 int top = cache.caveTop[idx];
                 int bottom = cache.caveBottom[idx];
@@ -964,7 +767,7 @@ public class Layer1TerrainGenerator {
                 if (ceilingBlockY > surfaceY) continue;
 
                 double mossNoise = caveLushNoise.fbm2D(wx * 0.05, wz * 0.05, 2, 2.0, 0.5);
-                if (mossNoise <= 0.05) continue; // пятнами, не сплошным ковром
+                if (mossNoise <= 0.05) continue;
 
                 writer.setBlockState(wx, ceilingBlockY, wz, mossBlock);
 
@@ -975,7 +778,7 @@ public class Layer1TerrainGenerator {
 
                 double vineRoll = caveLushNoise.noise2D(wx * 0.17 + 500.0, wz * 0.17 + 500.0);
                 if (vineRoll > 0.55) {
-                    int vineLen = 1 + ((int) (Math.abs(vineRoll) * 100.0) % 4); // 1..4 сегмента
+                    int vineLen = 1 + ((int) (Math.abs(vineRoll) * 100.0) % 4);
                     for (int i = 0; i < vineLen; i++) {
                         int vy = top - 1 - i;
                         if (vy < bottom) break;
@@ -987,9 +790,6 @@ public class Layer1TerrainGenerator {
         }
     }
 
-    /**
-     * Декорирует пол гигантской пещеры светящимся лишайником (грань UP) поверх блока пола.
-     */
     private void decorateCaveFloor(ChunkWriter writer, int chunkX, int chunkZ, Layer1ColumnCache cache) {
         int startX = chunkX << 4;
         int startZ = chunkZ << 4;
@@ -1005,7 +805,7 @@ public class Layer1TerrainGenerator {
                 int idx = xOffset | lz;
 
                 int surfaceY = cache.surfaceY[idx];
-                if (surfaceY < SEA_LEVEL) continue; // пещера только на суше
+                if (surfaceY < SEA_LEVEL) continue;
 
                 int bottom = cache.caveBottom[idx];
                 int top = cache.caveTop[idx];
@@ -1020,14 +820,8 @@ public class Layer1TerrainGenerator {
         }
     }
 
-    /** Верхний блок поверхности и подповерхностный слой (3 блока под ним). */
     public record SurfaceBlocks(BlockState top, BlockState under) {}
 
-    /**
-     * Единая логика выбора материала поверхности колонки Layer 1. Используется и реальной
-     * генерацией ({@link #buildSurface}), и LOD-моделью {@code AeroColumnModel}.
-     * Для бэдлендов {@code under} берётся из elevation-band паттерна по {@code surfaceY}.
-     */
     public static SurfaceBlocks surfaceBlocks(BiomeSurfaceInfo info, int surfaceY) {
         BlockState topBlock = BS_GRASS;
         BlockState underBlock = BS_DIRT;
@@ -1053,7 +847,6 @@ public class Layer1TerrainGenerator {
                 topBlock = info.type().top;
                 underBlock = getStoneskyBand(surfaceY - 1);
             } else if (info.type() == SurfaceType.STRATA) {
-                // Без снега на Y>=60: верх андезит, под ним полосы по Y.
                 topBlock = info.type().top;
                 underBlock = getStrataBand(surfaceY - 1);
             } else {
@@ -1105,7 +898,6 @@ public class Layer1TerrainGenerator {
     private static final ConcurrentHashMap<String, BiomeSurfaceInfo> PATH_INFO_CACHE =
             new ConcurrentHashMap<>(64);
 
-    /** Классификация поверхности по имени биома ("aeroworld:desert" или "desert") — для LOD-генератора. */
     public static BiomeSurfaceInfo surfaceInfoForBiomeName(String biomeName) {
         if (biomeName == null) {
             return PATH_INFO_CACHE.computeIfAbsent("plains", Layer1TerrainGenerator::classifyPath);
@@ -1126,8 +918,6 @@ public class Layer1TerrainGenerator {
         } else if (path.contains("badlands")) {
             type = SurfaceType.BADLANDS;
         } else if (path.contains("beach") || path.contains("ocean")) {
-            // Океанский биом начинается при cont < -0.05, а высота там ещё >= 0 до cont ≈ -0.068 (см. AeroShoreSelfCheck):
-            // сухая кромка под океаном получала траву. Песок; подводная часть выбирается по высоте в surfaceBlocks.
             type = SurfaceType.BEACH;
         } else if (path.contains("stony")) {
             type = SurfaceType.STONY;
@@ -1148,11 +938,6 @@ public class Layer1TerrainGenerator {
         return new BiomeSurfaceInfo(type, isCold, warm, frozen);
     }
 
-    /**
-     * Возвращает высоту kelp-стебля для LOD-столбца (0 = нет kelp, >0 = высота от дна).
-     * Воспроизводит логику {@link #placeUnderwaterFeatures} детерминированно.
-     * Seagrass возвращается как высота 1 при отсутствии kelp.
-     */
     public int sampleKelpHeight(int wx, int wz, int surfaceY, boolean isFrozenOcean) {
         int waterDepth = SEA_LEVEL - surfaceY;
         if (waterDepth < 2) return 0;
@@ -1163,14 +948,11 @@ public class Layer1TerrainGenerator {
             return Math.max(2, Math.min(kelpHeight, waterDepth - 2));
         }
         if (veg > 0.10 && surfaceY + 1 < SEA_LEVEL) {
-            return 1; // seagrass
+            return 1;
         }
         return 0;
     }
 
-    /**
-     * Накладывает слой поверхности в зависимости от биома (песок, трава, снег, терракота и т.д.).
-     */
     public void buildSurface(ChunkAccess chunk, BiFunction<Integer, Integer, Holder<Biome>> biomeGetter) {
         int chunkX = chunk.getPos().x;
         int chunkZ = chunk.getPos().z;
@@ -1187,7 +969,6 @@ public class Layer1TerrainGenerator {
                 int wz = startZ + lz;
                 int idx = xOffset | lz;
 
-                // Сенот: в отверстии поверхности нет (шар и вода уже в fillTerrain); кольцо вокруг отверстия - обычная земля
                 AeroCenote.Column cn = cache.cenote[idx];
                 if (cn != null && cn.airHi() >= cache.surfaceY[idx]) continue;
 
@@ -1201,13 +982,10 @@ public class Layer1TerrainGenerator {
                 SurfaceBlocks surfaceBlocks = surfaceBlocks(info, surfaceY);
                 BlockState topBlock = surfaceBlocks.top();
 
-                // Глубина замены зависит от типа поверхности
                 boolean hasBands = info.type() == SurfaceType.BADLANDS;
                 boolean hasStoneskyBands = info.type() == SurfaceType.STONY || info.type() == SurfaceType.KARST;
                 boolean hasStrataBands = info.type() == SurfaceType.STRATA;
                 int depth = hasBands ? BADLANDS_DEPTH : ((hasStoneskyBands || hasStrataBands) ? 8 : 3);
-                // Гора с полостью: корка только LUSH_CRUST блоков (верх + один под ним), глубже слои не пишем,
-                // иначе они забьют мох и воздух полости.
                 if (cache.lushAirTop[idx] != LUSH_NONE) depth = Math.min(depth, LUSH_CRUST - 1);
 
                 pos.set(wx, surfaceY, wz);
@@ -1215,7 +993,6 @@ public class Layer1TerrainGenerator {
 
                 for (int d = 1; d <= depth; d++) {
                     int y = surfaceY - d;
-                    // Сенот: слои земли не забивают шар и глиняную оболочку.
                     if (cn != null && y >= cn.clayLo() && y <= cn.clayHi()) continue;
                     if (y > MIN_Y + BEDROCK_LAYERS) {
                         pos.set(wx, y, wz);
@@ -1227,7 +1004,6 @@ public class Layer1TerrainGenerator {
                     }
                 }
 
-                // Сенот: источник воды вровень с землёй у края отверстия, стекает внутрь (flow запускает postprocess чанка).
                 if (cn != null) {
                     AeroCenote c = cenoteAt(wx, wz);
                     if (wx == c.spotX() && wz == c.spotZ()) {
@@ -1237,7 +1013,6 @@ public class Layer1TerrainGenerator {
                     }
                 }
 
-                // Мост плато: плита остаётся сверху, под ней вырезается канал (после слоёв, иначе они забьют пустоту).
                 if (plateau) {
                     int[] bridgeVoid = plateauBridgeVoid(wx, wz, surfaceY);
                     if (bridgeVoid != null) {
@@ -1250,13 +1025,11 @@ public class Layer1TerrainGenerator {
                     }
                 }
 
-                // Лёд на поверхности воды для frozen-биомов
                 if (underWater && info.isFrozenOcean()) {
                     pos.set(wx, SEA_LEVEL, wz);
                     chunk.setBlockState(pos, BS_ICE, false);
                 }
 
-                // Подводная растительность и коралловые рифы
                 if (underWater && surfaceY < SEA_LEVEL - 1) {
                     placeUnderwaterFeatures(chunk, wx, surfaceY, wz, info.isWarmOcean, info.isFrozenOcean);
                 }
@@ -1268,7 +1041,6 @@ public class Layer1TerrainGenerator {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         int waterDepth = SEA_LEVEL - surfaceY;
 
-        // 1. Коралловые рифы (в теплых океанах, warm_ocean или lukwarm_ocean, на глубине от 4 до 35 блоков)
         if (isWarmOcean && waterDepth >= 4) {
             double cNoise = coralNoise.fbm2D(wx * 0.05, wz * 0.05, 3, 2.0, 0.5);
             if (cNoise > 0.40) {
@@ -1291,7 +1063,6 @@ public class Layer1TerrainGenerator {
             }
         }
 
-        // 2. Ламинарии (Kelp) — растут высокими стеблями на глубинах от 6 блоков
         double veg = oceanVegNoise.fbm2D(wx * 0.03, wz * 0.03, 3, 2.0, 0.5);
         if (veg > 0.35 && waterDepth >= 6 && !isFrozenOcean) {
             int kelpHeight = 3 + (int) (detailNoise.noise2D(wx * 0.1, wz * 0.1) * 8.0);
@@ -1306,7 +1077,6 @@ public class Layer1TerrainGenerator {
             return;
         }
 
-        // 3. Морская трава / водоросли (Seagrass) — на умеренных и мелких глубинах
         if (veg > 0.10 && surfaceY + 1 < SEA_LEVEL) {
             pos.set(wx, surfaceY + 1, wz);
             chunk.setBlockState(pos, BS_SEAGRASS, false);

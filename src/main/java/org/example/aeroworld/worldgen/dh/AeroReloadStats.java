@@ -4,22 +4,12 @@ import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLongArray;
 
-/**
- * Диагностика этапа 5б (только измерение): как часто DH перестраивает уже показанные секции. Каждое завершение задачи
- * генерации ставит в очередь перезагрузки секцию и четырёх соседей ({@code LodQuadTree.queuePosToReload}); здесь для каждой
- * такой постановки считается интервал с прошлой постановки той же позиции, а для реально начатых перестроек
- * ({@code uploadRenderDataToGpuAsync} из {@code reloadQueuedSections}) интервал с прошлой перестройки.
- * Доля постановок с интервалом меньше 2.5 с = верхняя оценка того, что убрала бы склейка (тишина 2.5 с).
- * Разбивка по уровню детализации секции. Без MC/DH, проверка: {@link AeroReloadStatsSelfCheck}.
- * Включается {@code -Daeroworld.dhPoolStats=true}.
- */
 public final class AeroReloadStats {
 
     public static final boolean ENABLED = Boolean.getBoolean("aeroworld.dhPoolStats");
 
     private static final int MAX_DETAIL = 16;
     private static final int MAX_KEYS = 1_000_000;
-    /** Границы интервалов, нс: 0.1 с, 1 с, 2.5 с, 8 с. */
     private static final long[] BOUND_NS = {100_000_000L, 1_000_000_000L, 2_500_000_000L, 8_000_000_000L};
 
     private static final AtomicLongArray TRIG = new AtomicLongArray(MAX_DETAIL);
@@ -37,7 +27,6 @@ public final class AeroReloadStats {
 
     private static int clampDetail(int detail) { return Math.max(0, Math.min(detail, MAX_DETAIL - 1)); }
 
-    /** Индекс первой границы, которую интервал не превышает; BOUND_NS.length, если интервал больше всех. */
     private static int bucket(long gapNs) {
         for (int i = 0; i < BOUND_NS.length; i++) if (gapNs < BOUND_NS[i]) return i;
         return BOUND_NS.length;
@@ -48,10 +37,8 @@ public final class AeroReloadStats {
         if (b < BOUND_NS.length) buckets.incrementAndGet(b);
     }
 
-    /** Постановка позиции в очередь перезагрузки (центр или сосед). */
     public static void noteTrigger(int detail, long pos, long nowNs) {
         int d = clampDetail(detail);
-        // ponytail: при переполнении карта сбрасывается, интервалы сразу после сброса считаются «первыми»; потолок 1 млн позиций
         if (LAST_TRIG.size() > MAX_KEYS) LAST_TRIG.clear();
         Long prev = LAST_TRIG.put(pos, nowNs);
         TRIG.incrementAndGet(d);
@@ -61,7 +48,6 @@ public final class AeroReloadStats {
         if (gap < BOUND_NS[2]) TRIG_LT25.incrementAndGet(d);
     }
 
-    /** Попытка начать перестройку секции из очереди перезагрузки; {@code started} = false: DH не смог начать (вернёт в очередь). */
     public static void noteRebuild(int detail, long pos, long nowNs, boolean started) {
         int d = clampDetail(detail);
         if (!started) { BUILD_FAIL.incrementAndGet(d); return; }
@@ -74,7 +60,6 @@ public final class AeroReloadStats {
         if (gap < BOUND_NS[2]) BUILD_LT25.incrementAndGet(d);
     }
 
-    /** Итог окна и обнуление счётчиков; {@code null}, если событий не было. Карты «последних» позиций не сбрасываются. */
     public static String drain(double elapsedSec) {
         double sec = Math.max(elapsedSec, 1e-9);
         long trig = 0, first = 0, build = 0, fail = 0;
@@ -95,7 +80,6 @@ public final class AeroReloadStats {
                 build, build / sec, fail, 100.0 * bb[0] / bp, 100.0 * bb[1] / bp, 100.0 * bb[2] / bp, 100.0 * bb[3] / bp, per);
     }
 
-    /** Забирает корзины и возвращает накопленные суммы (интервал меньше границы i). */
     private static long[] takeBuckets(AtomicLongArray b) {
         long[] out = new long[BOUND_NS.length];
         long s = 0;

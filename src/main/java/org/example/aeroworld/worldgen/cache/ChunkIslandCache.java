@@ -6,11 +6,6 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import java.util.concurrent.locks.StampedLock;
 import java.util.function.LongFunction;
 
-/**
- * Общий кэш списков центров островов для всех слоёв генератора.
- * Использование Long2ObjectLinkedOpenHashMap + StampedLock обеспечивает O(1) LRU вытеснение
- * без случайного удаления активно генерируемых чанков и без боксинга ключей.
- */
 public final class ChunkIslandCache {
 
     public static final int MAX_SIZE = 4096;

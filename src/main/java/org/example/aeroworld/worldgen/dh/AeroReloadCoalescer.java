@@ -5,20 +5,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongConsumer;
 
-/**
- * Этап 5б: склейка перезагрузок секций (аналог {@code ReloadCoalescer} другого мода). Постановка позиции в очередь
- * перезагрузки DH откладывается: позиция уходит в очередь, только когда на неё не было новых постановок
- * {@code quietNs} (тишина) или когда с первой отложенной постановки прошло {@code holdNs} (потолок удержания).
- * Серия постановок одной позиции даёт одну перестройку вместо нескольких. Постановка во время идущей перестройки не
- * теряется: позиция снова откладывается и после тишины перестроится по свежим данным.
- * Без MC/DH, проверка: {@link AeroReloadCoalescerSelfCheck}. Включена по умолчанию (этап 5б принят 2026-10-14: тишина 2500 мс, листья d6 без задержки); {@code -Daeroworld.dhReloadQuietMs=0} выключает. Значения по умолчанию держать в синхроне с {@code DhWorldGenBorderMixinPlugin}.
- * Потолок: обход всех отложенных позиций за такт (их единицы тысяч), при десятках тысяч понадобится очередь по времени.
- */
 public final class AeroReloadCoalescer {
 
     public static final long QUIET_MS = Math.max(0, Long.getLong("aeroworld.dhReloadQuietMs", 2500L));
     public static final long HOLD_MS = Math.max(QUIET_MS, Long.getLong("aeroworld.dhReloadHoldMs", 8000L));
-    /** Секции с уровнем детализации ниже этого значения не откладываются (7 = листья d6 идут сразу; 0 = откладываются все). */
     public static final int EXEMPT_BELOW_DETAIL = Integer.getInteger("aeroworld.dhReloadExemptBelowDetail", 7);
     public static final boolean ENABLED = QUIET_MS > 0;
 
@@ -30,7 +20,6 @@ public final class AeroReloadCoalescer {
 
     private final long quietNs;
     private final long holdNs;
-    /** pos -> {время первой отложенной постановки, время последней}. */
     private final ConcurrentHashMap<Long, long[]> pending = new ConcurrentHashMap<>();
 
     public AeroReloadCoalescer(long quietMs, long holdMs) {
@@ -38,7 +27,6 @@ public final class AeroReloadCoalescer {
         this.holdNs = holdMs * 1_000_000L;
     }
 
-    /** Откладывает позицию; повторная постановка продлевает тишину, но не потолок. */
     public void trigger(long pos, long nowNs) {
         HELD.incrementAndGet();
         pending.compute(pos, (k, v) -> {
@@ -49,10 +37,8 @@ public final class AeroReloadCoalescer {
         });
     }
 
-    /** Счётчик обхода секций, которые не откладываются (уровень ниже порога). */
     public static void noteBypass() { BYPASSED.incrementAndGet(); }
 
-    /** Отдаёт в {@code sink} все позиции, у которых вышла тишина или потолок удержания. Вызывать каждый такт дерева. */
     public void releaseReady(long nowNs, LongConsumer sink) {
         if (pending.isEmpty()) return;
         for (Long key : pending.keySet()) {
@@ -69,7 +55,6 @@ public final class AeroReloadCoalescer {
 
     public int pendingCount() { return pending.size(); }
 
-    /** Итог окна и обнуление счётчиков; {@code null}, если событий не было. */
     public static String drainStats(double elapsedSec) {
         long held = HELD.getAndSet(0), abs = ABSORBED.getAndSet(0), rel = RELEASED.getAndSet(0),
                 forced = FORCED.getAndSet(0), byp = BYPASSED.getAndSet(0);

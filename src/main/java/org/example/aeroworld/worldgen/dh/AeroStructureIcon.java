@@ -6,16 +6,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Миниатюра структуры для LOD: крошечная воксельная модель из послойных ASCII-схем. Не зависит от Minecraft
- * ({@link AeroStructureIconSelfCheck}); символ -> блок сопоставляет {@link AeroStructureMarkers}.
- *
- * <p>Схема слоя — строки через {@code '/'} (число строк = глубина по Z, длина строки = ширина по X), {@code '.'} — пусто.
- * Суффикс {@code ";n"} повторяет слой n раз. Слои идут снизу вверх от земли.</p>
- */
 public final class AeroStructureIcon {
 
-    /** Сплошной отрезок символа по вертикали, в ячейках: [y0, y1) над землёй. */
     public record Seg(int y0, int y1, char c) {}
 
     public final int w, d;
@@ -56,21 +48,17 @@ public final class AeroStructureIcon {
         }
     }
 
-    /** Отрезки колонки (u, v) снизу вверх; вне габаритов — пусто. */
     public List<Seg> column(int u, int v) {
         return u < 0 || v < 0 || u >= w || v >= d ? List.of() : cols[u][v];
     }
 
-    // ── Каталог ─────────────────────────────────────────────────────────────
 
-    /** Квадрат n×n из c (слой). */
     private static String sq(int n, char c) { return rect(n, n, c); }
 
     private static String rect(int w, int d, char c) {
         return String.join("/", Collections.nCopies(d, String.valueOf(c).repeat(w)));
     }
 
-    /** Сетка n×n, в центре квадрат m×m из c. */
     private static String cen(int n, int m, char c) {
         String empty = ".".repeat(n);
         String mid = ".".repeat((n - m) / 2) + String.valueOf(c).repeat(m) + ".".repeat((n - m) / 2);
@@ -92,7 +80,6 @@ public final class AeroStructureIcon {
     private static final AeroStructureIcon PORTAL = of("oooo", "o..o;3", "oooo");
     private static final AeroStructureIcon RUIN = of(sq(3, 'b'), cen(3, 1, 'b'));
     private static final AeroStructureIcon TRAIL_RUINS = of(sq(5, 'b'), cen(5, 3, 'b'), cen(5, 1, 'b'));
-    /** Неизвестная (модовая) структура: тонкий шпиль цвета, зависящего от id ({@code '*'}). */
     private static final AeroStructureIcon GENERIC = of("*;8");
 
     private static final Map<String, AeroStructureIcon> BY_PATH = new HashMap<>();
@@ -110,17 +97,12 @@ public final class AeroStructureIcon {
         BY_PATH.put("trail_ruins", TRAIL_RUINS);
     }
 
-    /**
-     * Рисуется ли структура на LOD. Подземные (шахты, Ancient City, trial chambers, клад, крепость Нижнего
-     * мира, stronghold) сверху не видны, а End City уже рисует {@code AeroStructureCover}.
-     */
     public static boolean shownOnLod(String path) {
         return !(path.startsWith("mineshaft") || path.equals("ancient_city") || path.equals("trial_chambers")
                 || path.equals("buried_treasure") || path.equals("fortress")
                 || path.equals("stronghold") || path.equals("end_city"));
     }
 
-    /** Миниатюра по пути id структуры (без namespace); неизвестные — {@link #GENERIC}. */
     public static AeroStructureIcon forPath(String path) {
         AeroStructureIcon icon = BY_PATH.get(path);
         if (icon != null) return icon;

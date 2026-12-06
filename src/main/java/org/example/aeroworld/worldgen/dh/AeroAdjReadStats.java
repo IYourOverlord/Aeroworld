@@ -6,15 +6,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLongArray;
 
-/**
- * Диагностика этапа 5 (только измерение): сколько потоко-времени уходит на чтения соседних секций
- * {@code FullDataSourceProviderV2.getAdjForDirection} (поток Render Loader). Для каждого чтения: время всего метода,
- * время самого запроса к БД ({@code repo.getAdjByPosAndDirection}), «строки нет» (запрос вернул {@code null}), повтор
- * ключа {@code (pos, направление)} в окне и за прогон. Разбивка по уровню детализации секции.
- * Решающее правило этапа: доля = потоки {@code adj} / потоки {@code render} (строка {@code Pool:}); см. TASK_STAGE5.md.
- * «Строка есть, но боковые данные пустые» не различается: у декодированного источника {@code isEmpty} всегда false.
- * Без MC/DH, проверка: {@link AeroAdjReadStatsSelfCheck}. Включается {@code -Daeroworld.dhPoolStats=true}.
- */
 public final class AeroAdjReadStats {
 
     public static final boolean ENABLED = Boolean.getBoolean("aeroworld.dhPoolStats");
@@ -44,15 +35,12 @@ public final class AeroAdjReadStats {
         return s;
     }
 
-    /** true только при первом срабатывании инъекции {@code hook} (для отдельной строки подтверждения в логе). */
     public static boolean firstHit(int hook) { return HOOK_SEEN[hook].compareAndSet(false, true); }
 
-    /** Одно чтение: {@code dir} 0..3 (горизонтальное направление), времена в наносекундах. */
     public static void record(int detail, int dir, long pos, long totalNs, long repoNs, boolean noRow) {
         int d = Math.max(0, Math.min(detail, MAX_DETAIL - 1));
         int k = dir & (DIRS - 1);
         Set<Long> run = SEEN_RUN[k];
-        // ponytail: при переполнении множество за прогон сбрасывается, доля повторов за прогон после сброса занижена; потолок 500 тыс. ключей на направление
         if (run.size() > MAX_SEEN) run.clear();
         if (!run.add(pos)) REP_RUN.incrementAndGet(d);
         if (!SEEN_WIN[k].add(pos)) REP_WIN.incrementAndGet(d);
@@ -62,7 +50,6 @@ public final class AeroAdjReadStats {
         REPO_NS.addAndGet(d, repoNs);
     }
 
-    /** Итог окна и обнуление счётчиков и оконных ключей; {@code null}, если чтений не было. Ключи за прогон не сбрасываются. */
     public static String drain(double elapsedSec) {
         double sec = Math.max(elapsedSec, 1e-9);
         long n = 0, noRow = 0, repWin = 0, repRun = 0, total = 0, repo = 0;

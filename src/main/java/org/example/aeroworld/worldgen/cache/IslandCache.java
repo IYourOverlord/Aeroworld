@@ -5,11 +5,6 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import java.util.concurrent.locks.StampedLock;
 import java.util.function.LongFunction;
 
-/**
- * Потокобезопасный кэш свойств островов.
- * Использование Long2ObjectLinkedOpenHashMap + StampedLock обеспечивает O(1) LRU вытеснение
- * без случайного удаления данных активных островов.
- */
 public final class IslandCache {
 
     private static final int DEFAULT_MAX_SIZE = 512;

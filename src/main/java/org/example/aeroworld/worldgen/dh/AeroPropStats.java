@@ -5,13 +5,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLongArray;
 
-/**
- * Диагностика (только измерение): что делает пропагатор DH ({@code FullDataUpdatePropagatorV2}) в общем пуле потоков.
- * Задача вида 0 = «вверх» (дети обновляют родителя), вида 1 = «вниз» (родитель обновляет детей). Уровень = уровень детализации
- * секции-родителя. Для каждой задачи: время работы, ожидание в очереди пула, и повтор (та же позиция того же вида уже
- * обрабатывалась раньше в этом запуске): высокая доля повторов означает лавину избыточных обновлений.
- * Без MC/DH, проверка: {@link AeroPropStatsSelfCheck}. Включается {@code -Daeroworld.dhPoolStats=true}.
- */
 public final class AeroPropStats {
 
     public static final boolean ENABLED = Boolean.getBoolean("aeroworld.dhPoolStats");
@@ -30,14 +23,12 @@ public final class AeroPropStats {
 
     private AeroPropStats() { }
 
-    /** Запоминает позицию (и её уровень), которую поток пропагатора только что взял в работу; сразу после неё идёт {@code execute}. */
     public static void notePending(long pos, int detail) {
         long[] p = PENDING.get();
         p[0] = pos;
         p[1] = detail;
     }
 
-    /** Оборачивает задачу пула; без запомненной позиции возвращает задачу как есть. */
     public static Runnable wrap(int kind, Runnable task) {
         long[] p = PENDING.get();
         long pos = p[0];
@@ -58,7 +49,6 @@ public final class AeroPropStats {
     static void record(int kind, int detail, long pos, long waitNs, long runNs) {
         int i = kind * MAX_DETAIL + Math.max(0, Math.min(detail, MAX_DETAIL - 1));
         Set<Long> seen = SEEN[kind];
-        // ponytail: при переполнении множество просто сбрасывается, доля повторов после сброса занижена; потолок ~4 млн позиций
         if (seen.size() > MAX_SEEN) seen.clear();
         if (!seen.add(pos)) REPEAT.incrementAndGet(i);
         COUNT.incrementAndGet(i);
@@ -66,7 +56,6 @@ public final class AeroPropStats {
         WAIT_NS.addAndGet(i, waitNs);
     }
 
-    /** Итог окна и обнуление счётчиков; {@code null}, если задач не было. Множества «виденных» позиций не сбрасываются. */
     public static String drain(double elapsedSec) {
         StringBuilder sb = new StringBuilder();
         boolean any = false;

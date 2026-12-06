@@ -14,7 +14,6 @@ public record Layer2Settings(
         double bridgeChance,
         int    bridgeMaxRange
 ) {
-    // ── Значения по умолчанию ─────────────────────────────────────────────────
     public static final double DEFAULT_SPAWN_CHANCE     = 0.20;
     public static final int    DEFAULT_GRID_CHUNKS      = 25;
     public static final double DEFAULT_MIN_RADIUS       = 25.0;
@@ -24,14 +23,12 @@ public record Layer2Settings(
     public static final double DEFAULT_BRIDGE_CHANCE    = 0.35;
     public static final int    DEFAULT_BRIDGE_MAX_RANGE = 80;
 
-    /** Пресет по умолчанию. */
     public static final Layer2Settings DEFAULT = new Layer2Settings(
             DEFAULT_SPAWN_CHANCE, DEFAULT_GRID_CHUNKS,
             DEFAULT_MIN_RADIUS, DEFAULT_MAX_RADIUS, DEFAULT_MAX_HEIGHT,
             DEFAULT_Y_VARIANCE, DEFAULT_BRIDGE_CHANCE, DEFAULT_BRIDGE_MAX_RANGE
     );
 
-    // ── Codec ─────────────────────────────────────────────────────────────────
     public static final Codec<Layer2Settings> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.DOUBLE.optionalFieldOf("spawn_chance",    DEFAULT_SPAWN_CHANCE )  .forGetter(Layer2Settings::spawnChance),
             Codec.INT   .optionalFieldOf("grid_chunks",     DEFAULT_GRID_CHUNKS  )  .forGetter(Layer2Settings::gridChunks),
@@ -43,7 +40,6 @@ public record Layer2Settings(
             Codec.INT   .optionalFieldOf("bridge_max_range",DEFAULT_BRIDGE_MAX_RANGE).forGetter(Layer2Settings::bridgeMaxRange)
     ).apply(instance, Layer2Settings::new));
 
-    // ── Валидация ─────────────────────────────────────────────────────────────
     public Layer2Settings {
         if (spawnChance < 0.0 || spawnChance > 1.0)
             throw new IllegalArgumentException("layer2.spawn_chance must be in [0,1], got: " + spawnChance);

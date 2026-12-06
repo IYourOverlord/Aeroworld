@@ -9,23 +9,12 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-/**
- * Слияние нескольких вертикальных колонок в одну по Y-срезам — та же схема, что в DH
- * ({@code FullDataSourceV2.mergeInputTwoByTwoDataColumn}): воздух при голосовании игнорируется
- * (твёрдое побеждает пустоту), среди твёрдых побеждает самое частое значение по ключу.
- * Не зависит от Minecraft/DH-типов, поэтому проверяется {@link SliceVoteSelfCheck}.
- */
 public final class SliceVote {
 
-    /** Сегмент колонки [bottom, top), top эксклюзивный. */
     public record Seg<T>(int bottom, int top, T value) {}
 
     private SliceVote() {}
 
-    /**
-     * Вырезает [lo, hi) из колонки и вставляет на это место {@code fill}; остальное не меняется.
-     * @param segs колонка по возрастанию без пересечений (как в {@link #vote})
-     */
     public static <T> List<Seg<T>> carve(List<Seg<T>> segs, int lo, int hi, T fill) {
         List<Seg<T>> out = new ArrayList<>(segs.size() + 2);
         for (Seg<T> s : segs) if (s.bottom() < lo) out.add(new Seg<>(s.bottom(), Math.min(s.top(), lo), s.value()));
@@ -34,13 +23,11 @@ public final class SliceVote {
         return out;
     }
 
-    /**
-     * @param cols  колонки; сегменты каждой отсортированы по возрастанию и не пересекаются
-     * @param key   ключ голосования (одинаковый ключ = один и тот же материал)
-     * @param empty сегмент, считающийся пустотой
-     * @return сегменты по возрастанию без пустот; ничья решается в пользу первого набравшего счёт
-     */
     public static <T> List<Seg<T>> vote(List<List<Seg<T>>> cols, Function<T, Object> key, Predicate<T> empty) {
+        return vote(cols, key, empty, Integer.MIN_VALUE);
+    }
+
+    public static <T> List<Seg<T>> vote(List<List<Seg<T>>> cols, Function<T, Object> key, Predicate<T> empty, int quorumBelow) {
         int[] ys = cols.stream().flatMap(List::stream).flatMapToInt(s -> java.util.stream.IntStream.of(s.bottom(), s.top()))
                 .sorted().distinct().toArray();
         int[] idx = new int[cols.size()];
@@ -54,6 +41,7 @@ public final class SliceVote {
             Map<Object, T> rep = new HashMap<>();
             Object best = null;
             int bestCount = 0;
+            int solid = 0;
             for (int c = 0; c < idx.length; c++) {
                 List<Seg<T>> col = cols.get(c);
                 while (idx[c] < col.size() && col.get(idx[c]).top() <= a) idx[c]++;
@@ -62,6 +50,7 @@ public final class SliceVote {
                 if (s.bottom() > a || empty.test(s.value())) continue;
                 Object kk = key.apply(s.value());
                 rep.putIfAbsent(kk, s.value());
+                solid++;
                 int n = counts.merge(kk, 1, Integer::sum);
                 if (n > bestCount) {
                     bestCount = n;
@@ -69,6 +58,7 @@ public final class SliceVote {
                 }
             }
 
+            if (a < quorumBelow && 2 * solid < idx.length) best = null;
             if (best == null) {
                 if (run != null) out.add(run);
                 run = null;
@@ -84,5 +74,64 @@ public final class SliceVote {
         }
         if (run != null) out.add(run);
         return out;
+    }
+
+    public static <T> List<Seg<T>> quantizeTop(List<Seg<T>> segs, int below, int minTop, int quantum, Predicate<T> fluid) {
+        int k = -1;
+        for (int i = 0; i < segs.size(); i++) {
+            Seg<T> s = segs.get(i);
+            if (s.top() <= below && !fluid.test(s.value())) k = i;
+        }
+        if (k < 0) return segs;
+        Seg<T> g = segs.get(k);
+        int top = g.top() - 1;
+        if (top < minTop) return segs;
+        int newTop = Math.floorDiv(top, quantum) * quantum + 1;
+        if (newTop == g.top()) return segs;
+        int nb = Math.min(g.bottom(), newTop - 1);
+        List<Seg<T>> out = new ArrayList<>(segs.size());
+        for (int i = 0; i < k; i++) {
+            Seg<T> s = segs.get(i);
+            if (s.bottom() < nb) out.add(new Seg<>(s.bottom(), Math.min(s.top(), nb), s.value()));
+        }
+        out.add(new Seg<>(nb, newTop, g.value()));
+        out.addAll(segs.subList(k + 1, segs.size()));
+        return out;
+    }
+
+    public static <T> List<Seg<T>> unifyGround(List<List<Seg<T>>> cols, List<Seg<T>> voted, int below, int minTop,
+                                               Function<T, Object> key, Predicate<T> fluid) {
+        int g = groundIndex(voted, below, minTop, fluid);
+        if (g < 0) return voted;
+        Map<Object, Integer> counts = new HashMap<>();
+        Map<Object, T> rep = new HashMap<>();
+        Object best = null;
+        int bestCount = 0;
+        for (List<Seg<T>> col : cols) {
+            int k = groundIndex(col, below, minTop, fluid);
+            if (k < 0) continue;
+            T v = col.get(k).value();
+            Object kk = key.apply(v);
+            rep.putIfAbsent(kk, v);
+            int n = counts.merge(kk, 1, Integer::sum);
+            if (n > bestCount) {
+                bestCount = n;
+                best = kk;
+            }
+        }
+        if (best == null) return voted;
+        List<Seg<T>> out = new ArrayList<>(voted);
+        Seg<T> s = voted.get(g);
+        out.set(g, new Seg<>(s.bottom(), s.top(), rep.get(best)));
+        return out;
+    }
+
+    private static <T> int groundIndex(List<Seg<T>> segs, int below, int minTop, Predicate<T> fluid) {
+        int k = -1;
+        for (int i = 0; i < segs.size(); i++) {
+            Seg<T> s = segs.get(i);
+            if (s.top() <= below && !fluid.test(s.value())) k = i;
+        }
+        return k >= 0 && segs.get(k).top() - 1 >= minTop ? k : -1;
     }
 }

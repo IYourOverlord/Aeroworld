@@ -8,15 +8,6 @@ import java.nio.file.Path;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Self-check паритета «биом карты реальных чанков»: новые статические методы {@code AeroBiomeSource}
- * (temperature / humidity / resolveFieldBiome) против ЭТАЛОНА старых инлайн-формул. Minecraft не нужен:
- * проверка вырезает настоящие статические методы из исходника {@code AeroBiomeSource.java} (по скобкам),
- * компилирует вместе с реальным {@code AeroNoise.java} и вызывает по рефлексии.
- * Запуск из корня репозитория: {@code java -ea AeroBiomeParitySelfCheck.java} (нужен JDK, а не JRE).
- * ponytail: вырезание по скобкам ломается, если в телах методов появятся скобки в строках/комментариях;
- * апгрейд - вынести чистую логику в отдельный файл без зависимостей от MC.
- */
 public final class AeroBiomeParitySelfCheck {
 
     private static final String ROOT = "src/main/java/org/example/aeroworld/worldgen/";
@@ -69,7 +60,6 @@ public final class AeroBiomeParitySelfCheck {
             for (int x = -100_000; x <= 100_000; x += 256) {
                 for (int z = -100_000; z <= 100_000; z += 256) {
                     double wx = x, wz = z;
-                    // ЭТАЛОН: старые инлайн-формулы (getNoiseBiome / isJungle до рефакторинга)
                     double refT = (Double) fbm.invoke(tn, wx * 0.0008, wz * 0.0008, 3, 2.0, 0.5);
                     double refH = (Double) fbm.invoke(hn, wx * 0.0010, wz * 0.0010, 3, 2.0, 0.5);
                     String refName = (String) layer1.invoke(null, 0.2, 0.0, 0.0, 0.0, refT, refH, false);
@@ -86,10 +76,7 @@ public final class AeroBiomeParitySelfCheck {
             }
             assert n >= 100_000 : "мало точек: " + n;
             assert land == n : "в карте реальных чанков не должно быть океанов/deep_lake";
-            // квантизация: (b >> 2) << 2 == quart * 4 (то, что считает getNoiseBiome), в т.ч. для отрицательных b
             for (int b = -5000; b <= 5000; b++) assert ((b >> 2) << 2) == (b >> 2) * 4 : "quant " + b;
-            // ===== слой WATER: подстановка реальной cont (и deepLake) при замороженных eros/ridge/plateau =====
-            // 1) синтетическая сетка cont -0.6..+0.9 x сетка (temp, humid) на чистой resolveLayer1Biome
             java.util.List<Double> conts = new java.util.ArrayList<>(java.util.List.of(-0.05, -0.20, 0.0, -0.0, 0.2));
             for (double c : new double[]{-0.05, -0.20, 0.0}) { conts.add(Math.nextUp(c)); conts.add(Math.nextDown(c)); }
             for (int i = 0; i <= 150; i++) conts.add(-0.6 + i * 0.01);
@@ -108,7 +95,6 @@ public final class AeroBiomeParitySelfCheck {
                     }
                 }
             }
-            // 2) гистограмма по реальной формуле континентальности (вырезана из Layer1TerrainGenerator.java), сетка +-100000 шаг 256
             String l1 = Files.readString(Path.of(ROOT + "layer/Layer1TerrainGenerator.java"));
             Matcher sm = Pattern.compile("continentNoise\\s*=\\s*new AeroNoise\\(seed \\^ (0x[0-9A-Fa-f]+L)\\)").matcher(l1);
             Matcher fm = Pattern.compile("continentNoise\\.fbm2D\\(wx \\* ([0-9.]+), wz \\* ([0-9.]+), (\\d+), ([0-9.]+), ([0-9.]+)\\)").matcher(l1);
@@ -147,7 +133,6 @@ public final class AeroBiomeParitySelfCheck {
         }
     }
 
-    /** Независимая запись океанской лестницы из задания: frozen/cold/ocean/lukewarm/warm, deep при cont < -0.20. */
     private static String expectedOcean(double cont, double temp) {
         boolean deep = cont < -0.20;
         if (temp < -0.3) return deep ? "deep_frozen_ocean" : "frozen_ocean";

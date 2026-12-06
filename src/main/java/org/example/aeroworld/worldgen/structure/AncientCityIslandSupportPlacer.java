@@ -16,18 +16,14 @@ import org.example.aeroworld.worldgen.layer.Layer1TerrainGenerator;
 
 import java.util.Map;
 
-/**
- * AncientCityIslandSupportPlacer — создаёт каменную ступенчатую островную платформу-опору
- * под древним городом (Ancient City), чтобы структура не висела в пустоте гигантской пещеры.
- */
 public final class AncientCityIslandSupportPlacer {
 
     private static final BlockState BS_DEEPSLATE_BRICKS = Blocks.DEEPSLATE_BRICKS.defaultBlockState();
     private static final BlockState BS_POLISHED_DEEPSLATE = Blocks.POLISHED_DEEPSLATE.defaultBlockState();
     private static final BlockState BS_COBBLED_DEEPSLATE = Blocks.COBBLED_DEEPSLATE.defaultBlockState();
 
-    private static final int STEP_SIZE = 3; // каждые 3 блока вбок Y понижается на 1 (ступенчатый склон)
-    private static final int BASE_EXTENSION = 4; // выступ платформы за пределы структуры
+    private static final int STEP_SIZE = 3;
+    private static final int BASE_EXTENSION = 4;
 
     public static void placeSupportForChunk(WorldGenLevel level, ChunkAccess chunk) {
         ChunkPos chunkPos = chunk.getPos();
@@ -71,7 +67,6 @@ public final class AncientCityIslandSupportPlacer {
             BoundingBox pieceBox = piece.getBoundingBox();
             int pieceMinY = pieceBox.minY();
 
-            // Проверяем пересечение с текущим чанком с учётом запаса на ступени
             int scanMinX = Math.max(minChunkX, pieceBox.minX() - 15);
             int scanMaxX = Math.min(maxChunkX, pieceBox.maxX() + 15);
             int scanMinZ = Math.max(minChunkZ, pieceBox.minZ() - 15);
@@ -81,7 +76,6 @@ public final class AncientCityIslandSupportPlacer {
 
             for (int x = scanMinX; x <= scanMaxX; x++) {
                 for (int z = scanMinZ; z <= scanMaxZ; z++) {
-                    // Расстояние по горизонтали (Чебышёвское / манхэттенское) до границы pieceBox
                     int dx = 0;
                     if (x < pieceBox.minX()) dx = pieceBox.minX() - x;
                     else if (x > pieceBox.maxX()) dx = x - pieceBox.maxX();
@@ -90,26 +84,23 @@ public final class AncientCityIslandSupportPlacer {
                     if (z < pieceBox.minZ()) dz = pieceBox.minZ() - z;
                     else if (z > pieceBox.maxZ()) dz = z - pieceBox.maxZ();
 
-                    int dist = Math.max(dx, dz); // Расстояние до прямоугольника
+                    int dist = Math.max(dx, dz);
 
-                    // Высота верха ступени в данной точке
                     int topY;
                     if (dist <= BASE_EXTENSION) {
-                        topY = pieceMinY; // Плоская площадка прямо под структурой
+                        topY = pieceMinY;
                     } else {
                         int extra = dist - BASE_EXTENSION;
-                        topY = pieceMinY - (extra / STEP_SIZE); // Ступенчатый спуск к полу
+                        topY = pieceMinY - (extra / STEP_SIZE);
                     }
 
                     if (topY < Layer1TerrainGenerator.CAVE_BOTTOM_Y) {
                         continue;
                     }
 
-                    // Заполняем столб вниз до пола пещеры
                     for (int y = topY; y >= Layer1TerrainGenerator.CAVE_BOTTOM_Y; y--) {
                         pos.set(x, y, z);
                         BlockState current = chunk.getBlockState(pos);
-                        // Если уже стоит твёрдый блок не из воздуха/воды/растений — не перезаписываем
                         if (!current.isAir() && current.isSolid()) {
                             break;
                         }

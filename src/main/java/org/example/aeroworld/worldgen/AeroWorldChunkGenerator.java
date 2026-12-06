@@ -84,7 +84,6 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
 
     private volatile long    worldSeed       = 12345L;
     private volatile boolean seedInitialized = false;
-    /** true, если worldSeed получен от реального сида мира; такой сид никогда не перезаписывается seed_probe. */
     private volatile boolean seedFromWorld   = false;
     private volatile RandomState lastRandomState = null;
 
@@ -113,34 +112,13 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
     public UpperIslandGenerator getUpperIslands() { return upperIslands; }
     public Layer1TerrainGenerator getLayer1Terrain() { return layer1Terrain; }
     public AeroWorldSettings getSettings() { return settings; }
-    /**
-     * Две карты биомов. Поле: экземпляр в {@code ChunkGenerator}, его читают {@code createBiomes} (реальные чанки), LOD
-     * ({@link #getAeroBiomeSource()}) и {@code /locate} (LocateBiomeSourceMixin); температура и влажность по
-     * {@link AeroBiomeSource#DEFAULT_SEED}, раскладка суши прежняя. Настроенная копия {@code aeroSource} (сид мира и Layer1,
-     * все входы рельефа реальные) отдаётся из {@link #getBiomeSource()} и нужна структурам.
-     * <p>
-     * По умолчанию (false) сид поля не меняется: {@link #applySeed} подменяет только копию, а полю
-     * ({@link AeroBiomeSource#attachTerrain}) добавляет рельеф для слоёв {@code -Daeroworld.biomeOverlay} (по умолчанию
-     * {@code water,plateau,rivers}: океаны, пляжи, deep_lake, ashen_plateau, реки) и биомов {@code -Daeroworld.biomeLand}.
-     * При {@code biomeOverlay=none} и пустом {@code biomeLand} поле остаётся ровно таким, как до слоёв (см. docs/BIOME_OVERLAY.md).
-     * <p>
-     * {@code -Daeroworld.biomeSync=true} - экспериментальный режим: сид мира и Layer1 применяются к полю на месте
-     * ({@code reconfigure}), слои overlay не действуют, раскладка суши и палитра гор меняются (кальцит вместо снега и т.п.).
-     * Не включать на существующих мирах.
-     */
     public static final boolean BIOME_SYNC = "true".equalsIgnoreCase(System.getProperty("aeroworld.biomeSync"));
 
-    /** Источник биомов для LOD: тот же экземпляр, что у реальных чанков (если не включён {@link #BIOME_SYNC}). */
     public AeroBiomeSource getAeroBiomeSource() {
         if (!BIOME_SYNC && super.getBiomeSource() instanceof AeroBiomeSource field) return field;
         return aeroSource.get();
     }
 
-    /**
-     * Диагностика ({@code /aeroworld biomeAt}): экземпляр, который ванильный {@code ChunkGenerator} хранит в своём поле.
-     * Ванильная {@code createBiomes} использует именно его, а не {@link #getAeroBiomeSource()}: {@code applySeed} подменяет
-     * только {@code aeroSource} через {@code withSeed(...).withRingChecker(...)} (новые экземпляры), поле остаётся прежним.
-     */
     public BiomeSource fieldBiomeSource() { return super.getBiomeSource(); }
     public boolean isSeedInitialized() { return seedInitialized; }
 
@@ -150,7 +128,6 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
                 .at(0, 0, 0).nextLong();
     }
 
-    /** Единая точка входа для реального сида мира. */
     public synchronized void initializeWithSeed(long seed) {
         seedFromWorld = true;
         applySeed(seed);
@@ -179,14 +156,11 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
 
         AeroWorld.structureScheduler = new IslandStructureScheduler();
 
-        // По умолчанию копия, как в исходной генерации мода (см. BIOME_SYNC); на месте только в экспериментальном режиме.
         AeroBiomeSource current = aeroSource.get();
         if (current != null) {
             if (BIOME_SYNC) current.reconfigure(seed, layer1);
             else aeroSource.set(current.withSeed(seed).withRingChecker(layer1));
         }
-        // Поле (его читают createBiomes и LOD) получает рельеф без смены сида, но только если включён хоть один слой
-        // -Daeroworld.biomeOverlay: при пустом наборе поле остаётся ровно прежним.
         if (!BIOME_SYNC && (!AeroBiomeSource.OVERLAY.isEmpty() || !AeroBiomeSource.LAND.isEmpty()) && super.getBiomeSource() instanceof AeroBiomeSource field) {
             field.attachTerrain(layer1);
         }
@@ -270,15 +244,9 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
         return new NoiseColumn(minY, states);
     }
 
-    /** -Daeroworld.verifyBiomes=true: после стадии biomes сверить секции выше слоя 1 с getNoiseBiome (дорого, только для проверки). */
     private static final boolean VERIFY_BIOMES = Boolean.getBoolean("aeroworld.verifyBiomes");
     private static final java.util.concurrent.atomic.AtomicInteger VERIFIED_CHUNKS = new java.util.concurrent.atomic.AtomicInteger();
 
-    /**
-     * Как {@code ChunkAccess.fillBiomesFromNoise}, но выше слоя 1 биом не зависит от Y ({@link AeroBiomeSource#isIslandOnlyQuartY}),
-     * поэтому первая такая секция заполняется обычным путём, а остальные получают копию её контейнера биомов (вместо 64 записей и
-     * вызовов резолвера на секцию; в мире высотой 2096 это ~108 из 131 секций). Секции слоя 1 идут обычным путём.
-     */
     private static void fillBiomesFast(ChunkAccess chunk, BiomeResolver resolver, Climate.Sampler sampler) {
         int qx = QuartPos.fromBlock(chunk.getPos().getMinBlockX());
         int qz = QuartPos.fromBlock(chunk.getPos().getMinBlockZ());
@@ -297,7 +265,6 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
         }
     }
 
-    /** Сверка секций выше слоя 1 с getNoiseBiome (только -Daeroworld.verifyBiomes; вызывается после замера стадии biomes). */
     private static void verifyBiomes(ChunkAccess chunk, BiomeResolver resolver, Climate.Sampler sampler) {
         int qx = QuartPos.fromBlock(chunk.getPos().getMinBlockX());
         int qz = QuartPos.fromBlock(chunk.getPos().getMinBlockZ());
@@ -314,14 +281,6 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
         if (VERIFIED_CHUNKS.incrementAndGet() % 5000 == 1) AeroWorld.LOGGER.info("[AeroWorld] verifyBiomes: {} chunks checked, last mismatch cells {}", VERIFIED_CHUNKS.get(), bad);
     }
 
-    /**
-     * Флаг для {@code NetherFortressStructureMixin}: генерация piece'ов
-     * структуры (в т.ч. {@code moveInsideHeights}) идёт глубоко внутри
-     * ванильного {@code Structure.generate}, вызываемого из
-     * {@code super.createStructures(...)}, без доступа к чанк-генератору
-     * как параметру метода — поэтому измерение AeroWorld определяется через
-     * этот ThreadLocal, а не через {@code instanceof} на captured-аргументе.
-     */
     public static final ThreadLocal<Boolean> IS_GENERATING = ThreadLocal.withInitial(() -> false);
 
     @Override
@@ -416,10 +375,6 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
             StructureManager structureManager, ChunkAccess chunk) {
         init(randomState);
         long t0 = AeroGenStageStats.start();
-        // Ванильная createBiomes строит шумовой чанк (его биомный фильтр Aero не использует) и уходит в фоновый пул MC, а поток DH
-        // ждёт join. Здесь биомы заполняются на текущем потоке тем же источником (fieldBiomeSource) и климатическим сэмплером
-        // randomState; BelowZeroRetrogen не нужен: чанков старых миров в Aero нет. Секции выше слоя 1 получают копии одного
-        // контейнера (см. fillBiomesFast), а не 64 записи каждая.
         fillBiomesFast(chunk, blender.getBiomeResolver(fieldBiomeSource()), randomState.sampler());
         AeroGenStageStats.end(AeroGenStageStats.BIOMES, t0);
         if (VERIFY_BIOMES) verifyBiomes(chunk, blender.getBiomeResolver(fieldBiomeSource()), randomState.sampler());
@@ -442,14 +397,12 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
 
         ChunkWriter chunkWriter = new SectionDirectChunkWriter(chunk);
 
-        // Layer 1: кастомный рельеф
         if (chunkMinY <= Layer1TerrainGenerator.MAX_Y && chunkMaxY >= Layer1TerrainGenerator.MIN_Y) {
             if (layer1Terrain != null) {
                 layer1Terrain.fillTerrain(chunkWriter, chunkX, chunkZ);
             }
         }
 
-        // Layer 2 (Lower Islands): Y 300..400
         if (chunkMinY <= LowerIslandGenerator.LAYER_MAX_Y && chunkMaxY >= LowerIslandGenerator.LAYER_MIN_Y) {
             if (lowerIslands != null) {
                 lowerIslands.fillChunk(chunkWriter, chunkX, chunkZ);
@@ -460,14 +413,12 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
             }
         }
 
-        // Layer 3 (High Islands): Y 1000..1100
         if (chunkMinY <= HighIslandGenerator.LAYER_MAX_Y && chunkMaxY >= HighIslandGenerator.LAYER_MIN_Y) {
             if (highIslands != null) {
                 highIslands.fillChunk(chunkWriter, chunkX, chunkZ);
             }
         }
 
-        // Layer 4 (Upper Islands): Y 1900..2031
         if (chunkMinY <= UpperIslandGenerator.LAYER_MAX_Y && chunkMaxY >= UpperIslandGenerator.LAYER_MIN_Y) {
             if (upperIslands != null) {
                 upperIslands.fillChunk(chunkWriter, chunkX, chunkZ);
@@ -495,7 +446,6 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
     public void applyCarvers(WorldGenRegion region, long seed, RandomState random,
                              BiomeManager biomeManager, StructureManager structureManager,
                              ChunkAccess chunk, GenerationStep.Carving step) {
-        // Ванильные carvers (пещеры, каньоны) отключены: используется кастомная генерация пещер (SinkholeCarver).
         if (!seedInitialized || worldSeed != seed) {
             initializeWithSeed(seed);
         }
@@ -508,19 +458,10 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
             init(wgr.getLevel().getChunkSource().randomState());
         }
 
-        // Делегируем стандартную декорацию биомов ванильному пайплайну (структуры, растительность)
         long t = AeroGenStageStats.start();
         super.applyBiomeDecoration(region, chunk, structureManager);
         t = AeroGenStageStats.lap(AeroGenStageStats.VANILLA, t);
 
-        // ── Постфактум-зачистка невалидных структур ────────────────────────────
-        // createStructures инвалидирует StructureStart раньше (STRUCTURE_STARTS/
-        // STRUCTURE_REFERENCES), но реальная постройка piece'ов происходит здесь,
-        // внутри super.applyBiomeDecoration — инвалидация с предыдущего статуса
-        // на практике до него не долетает. Единственный надёжный способ отловить
-        // парящие деревни/порталы — проверить структуру ПОСЛЕ фактической
-        // постройки и стереть то, что не прошло валидацию. См. javadoc
-        // StructureSupportValidator.postPlacementCleanup().
         if (structureValidator != null) {
             StructureSupportValidator.Layer1HeightSampler cleanupHeightSampler = (x, z, type) -> {
                 if (layer1Terrain != null) {
@@ -537,7 +478,6 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
         }
         t = AeroGenStageStats.lap(AeroGenStageStats.CLEANUP, t);
 
-        // Удаляем ванильные руды, просочившиеся через biome features (Layer 1)
         Layer1OreFilter.applyToChunk(chunk);
         t = AeroGenStageStats.lap(AeroGenStageStats.ORE, t);
 
@@ -556,7 +496,6 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
             layer4VaultTrialPlacer.placeForChunk(region, chunk, upperIslands);
         }
 
-        // Островная каменная ступенчатая опора под Ancient City в пещере
         AncientCityIslandSupportPlacer.placeSupportForChunk(region, chunk);
         AeroGenStageStats.lap(AeroGenStageStats.TAIL, t);
     }

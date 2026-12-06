@@ -3,17 +3,6 @@ package org.example.aeroworld.config;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-/**
- * Параметры небесных тел Layer 3 (полый метеорит / планета с кольцами).
- *
- * <p>Вынесено в отдельный вложенный record, потому что Mojang's
- * {@code RecordCodecBuilder.Instance.group(...)} поддерживает не более 16
- * полей за один вызов — вместе с базовыми 6 полями {@link Layer3Settings}
- * (spawn_chance, grid_chunks, min_radius, max_radius, max_height,
- * noise_deform) 12 полей тела превысили бы этот лимит (итого 18).
- * Сериализуется как вложенный объект {@code "body"} внутри
- * {@code aero_settings.layer3} в JSON измерения — см. {@link Layer3Settings#CODEC}.
- */
 public record Layer3BodySettings(
         double wallThicknessMin,
         double wallThicknessMax,
@@ -30,9 +19,7 @@ public record Layer3BodySettings(
 ) {
     public static final double DEFAULT_WALL_THICKNESS_MIN = 5.0;
     public static final double DEFAULT_WALL_THICKNESS_MAX = 8.0;
-    /** Порог шума кратера [-1..1]: выше — сквозная воронка в верхнем своде метеорита. */
     public static final double DEFAULT_CRATER_THRESHOLD = 0.20;
-    /** Минимальная толщина дна нижней полусферы метеорита (блоки), не пробивается кратерами. */
     public static final int DEFAULT_CRATER_MIN_BOTTOM_THICKNESS = 4;
 
     public static final double DEFAULT_RING_INNER_FACTOR_MIN = 1.4;
@@ -42,7 +29,6 @@ public record Layer3BodySettings(
     public static final double DEFAULT_RING_OUTER_FACTOR_MIN = 2.3;
     public static final double DEFAULT_RING_OUTER_FACTOR_MAX = 2.6;
     public static final int    DEFAULT_RING_CELL_SIZE      = 6;
-    /** Астероид в ячейке существует, если (cellHash & mask) == 0 — 1/4 плотность. */
     public static final int    DEFAULT_RING_SPARSITY_MASK  = 3;
 
     public static final Layer3BodySettings DEFAULT = new Layer3BodySettings(

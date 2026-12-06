@@ -31,34 +31,6 @@ import net.minecraft.commands.SharedSuggestionProvider;
 import java.util.Locale;
 import java.util.Set;
 
-/**
- * Команда {@code /aeroworld forcePlacePending} — принудительно размещает ВСЕ
- * структуры (tank_11 / haul_01), стоящие в очереди {@code PendingStructureData},
- * не дожидаясь, пока к ним подлетит живой игрок.
- *
- * <h3>Зачем</h3>
- * <p>Обычно структуры реально дописываются в чанк только когда игрок оказывается
- * в радиусе ~96 блоков ({@link ProximityTriggerHandler}). После прегенерации
- * через Chunky/C2ME таких игроков рядом почти ни с одним островом не было —
- * значит, структуры физически отсутствуют в уже сохранённых на диск чанках.
- * Любой инструмент, читающий эти чанки напрямую (например, Voxy World Import),
- * увидит острова БЕЗ структур, а при реальном пролёте игрока сервер допишет
- * блоки в уже импортированный чанк "на лету" — отсюда расхождение между тем,
- * что было заранее отрисовано, и тем, что появляется по факту.</p>
- *
- * <h3>Как использовать</h3>
- * <ol>
- *   <li>Дождаться 100% завершения задачи Chunky/C2ME для измерения AeroWorld.</li>
- *   <li>Выполнить {@code /aeroworld forcePlacePending} (через консоль сервера
- *       или от лица оператора).</li>
- *   <li>Дождаться лога {@code [AeroWorld] forcePlaceAll: завершено. N/M ...}.</li>
- *   <li>Только теперь выполнять {@code /voxy import} — чанки на диске уже будут
- *       содержать все структуры.</li>
- * </ol>
- *
- * <p>Команда синхронно подгружает чанки и может занять заметное время на
- * больших прегенерированных регионах — это ожидаемо, не баг.</p>
- */
 public final class AeroWorldCommands {
 
     private AeroWorldCommands() {}
@@ -69,7 +41,7 @@ public final class AeroWorldCommands {
 
     private static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("aeroworld")
-                .requires(src -> src.hasPermission(2)) // только операторы/консоль
+                .requires(src -> src.hasPermission(2))
                 .then(Commands.literal("forcePlacePending")
                         .executes(AeroWorldCommands::runForcePlacePending))
                 .then(Commands.literal("findIsland4")
@@ -114,17 +86,6 @@ public final class AeroWorldCommands {
                                         .executes(AeroWorldCommands::runBiomeAtXZ)))));
     }
 
-    /**
-     * {@code /aeroworld DHopt enable|disable} — включает/выключает упрощение геометрии
-     * {@link org.example.aeroworld.worldgen.dh.AeroFastDistantTerrain} на дальних LOD
-     * Distant Horizons (SeedGen override). Аналитическая модель ({@code AeroColumnModel})
-     * остаётся активной в любом случае — переключается только coarse-упрощение слоёв 2–4.
-     * <p>
-     * Глобальный флаг, не привязан к конкретному измерению/сессии генератора: DH API не
-     * позволяет снять уже зарегистрированный {@code IDhApiWorldGenerator}-оверрайд, поэтому
-     * переключатель реализован как статическое состояние внутри {@code AeroFastDistantTerrain},
-     * а не через пересоздание генератора.
-     */
     private static int runDhOpt(CommandContext<CommandSourceStack> ctx, boolean enable) {
         CommandSourceStack source = ctx.getSource();
         org.example.aeroworld.worldgen.dh.AeroFastDistantTerrain.setEnabled(enable);
@@ -135,12 +96,6 @@ public final class AeroWorldCommands {
         return 1;
     }
 
-    /**
-     * {@code /aeroworld genopt on [lite] [минуты]|off} — режим «всё процессорное время на загрузку чанков», вся логика
-     * в {@link GenOptMode}: заморозка тиков, отключение отрисовки мира и рендера DH, приоритеты потоков; без
-     * {@code lite} ещё выключенное сохранение и минимальные дальности. {@code off} возвращает всё; само выключается,
-     * когда генерация DH молчит 30 с или истёк таймер (минуты).
-     */
     private static int runGenOpt(CommandContext<CommandSourceStack> ctx, boolean on, boolean lite, int minutes) {
         CommandSourceStack source = ctx.getSource();
         String result = on ? GenOptMode.enable(source.getServer(), lite, minutes) : GenOptMode.disable(source.getServer());
@@ -176,18 +131,6 @@ public final class AeroWorldCommands {
         return placed;
     }
 
-    /**
-     * {@code /aeroworld findIsland4} — спиральный поиск ближайшей ЗАНЯТОЙ
-     * ячейки сетки слоя 4 (Upper Sky Islands) от текущей позиции игрока,
-     * используя ТОТ ЖЕ САМЫЙ {@link IslandPlacer}, что и реальная генерация
-     * (то есть тот же derived seed через RandomState — без риска разойтись
-     * с игрой, как было бы при ручном воспроизведении хеш-функции снаружи).
-     *
-     * Полезно для диагностики: если остров найден и игрок телепортирован
-     * прямо к нему, но острова физически нет — проблема в генерации.
-     * Если остров есть — значит, слой 4 работает штатно, и дело было
-     * просто в редкости (spawn_chance/grid_chunks) при поиске "вслепую".
-     */
     private static int runFindIsland4(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
@@ -223,9 +166,6 @@ public final class AeroWorldCommands {
         int originCellX = Math.floorDiv(origin.getX() >> 4, gridChunks);
         int originCellZ = Math.floorDiv(origin.getZ() >> 4, gridChunks);
 
-        // Спиральный поиск ближайшей занятой ячейки "кольцами" от центра.
-        // MAX_RING=64 → покрывает 64*gridChunks*16 блоков в каждую сторону,
-        // с огромным запасом даже для самого редкого пресета (skyblock_classic).
         final int MAX_RING = 64;
         long found = IslandPlacer.NO_ISLAND;
         int foundRing = -1;
@@ -233,7 +173,7 @@ public final class AeroWorldCommands {
         for (int ring = 0; ring <= MAX_RING; ring++) {
             for (int dcx = -ring; dcx <= ring; dcx++) {
                 for (int dcz = -ring; dcz <= ring; dcz++) {
-                    if (Math.max(Math.abs(dcx), Math.abs(dcz)) != ring) continue; // только периметр кольца
+                    if (Math.max(Math.abs(dcx), Math.abs(dcz)) != ring) continue;
                     long c = placer.getCentreForCell(originCellX + dcx, originCellZ + dcz);
                     if (c != IslandPlacer.NO_ISLAND) {
                         found = c;
@@ -270,23 +210,6 @@ public final class AeroWorldCommands {
         return 1;
     }
 
-    /**
-     * {@code /aeroworld findIsland2} — спиральный поиск ближайшего острова
-     * Layer 2 ({@link LowerIslandGenerator}), тот же принцип, что и
-     * {@link #runFindIsland4}, но по сетке {@code lowerIslands}.
-     *
-     * <p>⚠ ИСПРАВЛЕНО: ранее {@code findIsland3} по ошибке тоже вызывал этот
-     * метод (с {@code layerNumber=3} только в тексте сообщения), из-за чего
-     * телепортировал на остров Layer 2, а не Layer 3 — острова этих слоёв
-     * физически НЕ на одной сетке: {@link LowerIslandGenerator} и
-     * {@link HighIslandGenerator}
-     * — два независимых {@code IslandPlacer} с разной солью seed'а
-     * ({@code worldSeed ^ 0x2L} у Layer 2 против {@code worldSeed ^ 0x10L}
-     * у Layer 3, см. конструкторы обоих классов), поэтому координаты их
-     * островов в общем случае не совпадают. Теперь {@code findIsland3}
-     * реализован отдельным методом {@link #runFindHighIsland}, использующим
-     * {@code aeroGen.getHighIslands()} вместо {@code getLowerIslands()}.</p>
-     */
     private static int runFindLowerIsland(CommandContext<CommandSourceStack> ctx, int layerNumber) {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
@@ -366,17 +289,6 @@ public final class AeroWorldCommands {
         return 1;
     }
 
-    /**
-     * {@code /aeroworld findIsland3} — спиральный поиск ближайшего острова
-     * Layer 3 ({@link HighIslandGenerator}), структурно идентичен
-     * {@link #runFindIsland4} (та же логика спирального обхода колец сетки),
-     * но читает {@code aeroGen.getHighIslands()} вместо {@code getUpperIslands()}.
-     *
-     * <p>Раньше {@code findIsland3} по ошибке использовал
-     * {@link #runFindLowerIsland} (сетку Layer 2), из-за чего телепортировал
-     * на остров Layer 2 — см. javadoc {@link #runFindLowerIsland} с деталями
-     * причины (два независимых {@code IslandPlacer} с разной солью seed'а).</p>
-     */
     private static int runFindHighIsland(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
@@ -456,24 +368,6 @@ public final class AeroWorldCommands {
         return 1;
     }
 
-    /**
-     * {@code /aeroworld findIsland2 <normal|archipelago_centre|satellite> <POOR|MEDIUM|RICH>} —
-     * спиральный поиск ближайшего острова слоя 2 заданного типа И тира вольтов/
-     * спавнеров испытаний одновременно.
-     *
-     * <p>Тип острова определяется через {@link IslandPlacer#isArchipelagoCentre}
-     * и {@link IslandPlacer#findArchipelagoCentreFor} — та же классификация,
-     * что использует {@code Layer2StructurePlacer.isEligibleForTank} и
-     * {@code Layer2VaultTrialPlacer.placeForChunk}, чтобы результат команды не
-     * расходился с тем, что реально сгенерирует мир.</p>
-     *
-     * <p>Тир вычисляется через {@link Layer2VaultTrialPlacer pickTierStatic}
-     * только для {@code normal} (RICH возможен только тут). Для
-     * {@code archipelago_centre} тир фиксирован — всегда {@code MEDIUM}
-     * ({@link Layer2VaultTrialPlacer#archipelagoCentreTier}); для
-     * {@code satellite} — всегда {@code POOR}
-     * ({@link Layer2VaultTrialPlacer#satelliteTier}).</p>
-     */
     private static int runFindLowerIslandTyped(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
@@ -548,7 +442,7 @@ public final class AeroWorldCommands {
         int originCellX = Math.floorDiv(origin.getX() >> 4, gridChunks);
         int originCellZ = Math.floorDiv(origin.getZ() >> 4, gridChunks);
 
-        final int MAX_RING = 512; // типизированный поиск реже находит совпадение — нужен больший запас
+        final int MAX_RING = 512;
         long found = IslandPlacer.NO_ISLAND;
         int foundRing = -1;
         search:
@@ -580,8 +474,6 @@ public final class AeroWorldCommands {
             }
         }
 
-        // Спутники не находятся по сетке центров — они располагаются вокруг уже
-        // найденного центра архипелага и требуют отдельного, вложенного поиска.
         if (wantSatellite) {
             search2:
             for (int ring = 0; ring <= MAX_RING; ring++) {
@@ -630,14 +522,6 @@ public final class AeroWorldCommands {
         return 1;
     }
 
-    /**
-     * {@code /aeroworld findIsland3 meteorite|planet} — спиральный поиск ближайшего
-     * острова Layer 3 заданного типа ({@link BodyType#METEORITE} или {@link BodyType#PLANET}).
-     * Тип определяется детерминированно по {@code IslandData.bodyType} — та же формула,
-     * что использует {@code HighIslandGenerator.computeIslandData}.
-     *
-     * @param planet true — искать PLANET, false — METEORITE
-     */
     private static int runFindHighIslandByType(CommandContext<CommandSourceStack> ctx, boolean planet) {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
@@ -675,7 +559,7 @@ public final class AeroWorldCommands {
         int originCellZ = Math.floorDiv(origin.getZ() >> 4, gridChunks);
 
         BodyType wantType = planet ? BodyType.PLANET : BodyType.METEORITE;
-        final int MAX_RING = 256; // тип занят в 50% островов, поэтому запас вдвое больше базового
+        final int MAX_RING = 256;
         long found = IslandPlacer.NO_ISLAND;
         int foundRing = -1;
         search:
@@ -720,18 +604,6 @@ public final class AeroWorldCommands {
         return 1;
     }
 
-    /**
-     * {@code /aeroworld biomeAt [<x> <z>]} — диагностика расхождения биома между аналитическим
-     * LOD-путём (то, что рисует Distant Horizons SeedGen) и реальным чанком (то, что видит игрок
-     * при подлёте). Без аргументов берёт позицию игрока; с аргументами — указанный блочный XZ.
-     * <p>
-     * Печатает: (1) имя биома по чистой формуле {@code resolveLayer1Biome} (используется LOD-путём
-     * на любом detailLevel), (2) top-блок для точного LOD (step=1, без voting), (3) top-блок,
-     * который выдаёт coarse-voting ({@code buildDominantSpans}-эквивалент) на нескольких характерных
-     * detailLevel/step, (4) реальный биом из уже сгенерированного чанка, если он загружен на сервере.
-     * Не завязано на конкретный вызов из {@code AeroSeedWorldGenerator} (тот приватный) — повторяет
-     * ту же формулу через публичный {@code AeroColumnModel.buildSpans}.
-     */
     private static int runBiomeAtPlayer(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         if (!(source.getEntity() instanceof ServerPlayer player)) {
@@ -792,20 +664,16 @@ public final class AeroWorldCommands {
                     .append(" -> top=").append(topBlockName).append(" biome=").append(topBiomeName).append("\n");
         }
 
-        // Реальный биом из уже сгенерированного чанка (может отличаться от формулы, если
-        // чанк ещё не сгенерирован — тогда getNoiseBiome дёргает генерацию синхронно).
         var realBiome = level.getBiome(new BlockPos(x, Math.max(minY, 0), z));
         String realBiomeName = realBiome.unwrapKey().map(k -> k.location().toString()).orElse("unknown");
         sb.append("  Real world biome (level.getBiome): ").append(realBiomeName);
 
-        // Тот ли источник биомов использует реальная генерация (поле ванильного ChunkGenerator), что и LOD (aeroSource)?
         var fieldSrc = aeroGen.fieldBiomeSource();
         sb.append("\n  Biome source: field==current ? ").append(fieldSrc == aeroBiomeSource);
         if (fieldSrc instanceof org.example.aeroworld.worldgen.biome.AeroBiomeSource fs) {
             sb.append(" | formula via FIELD source: aeroworld:").append(fs.getLayer1BiomeName(x, z));
         }
 
-        // Рельеф и настроенная копия источника (её читают структуры; /locate, реальные чанки и LOD читают поле, см. fieldBiomeSource).
         sb.append("\n  Terrain: height=").append(l1Terrain.getHeight(x, z))
                 .append(" plateauMask=").append(String.format(Locale.ROOT, "%.2f", l1Terrain.getPlateauMask(x, z)))
                 .append(" deepLake=").append(l1Terrain.isDeepLake(x, z));
@@ -813,7 +681,6 @@ public final class AeroWorldCommands {
             sb.append(" | configured source (structures): aeroworld:").append(cs.getLayer1BiomeName(x, z));
         }
 
-        // Три источника в одной строке; MISMATCH = разный тип (океан/суша/deep_lake), структура и реальный чанк разойдутся.
         if (fieldSrc instanceof org.example.aeroworld.worldgen.biome.AeroBiomeSource fs
                 && aeroGen.getBiomeSource() instanceof org.example.aeroworld.worldgen.biome.AeroBiomeSource cs2) {
             String f = fs.getLayer1BiomeName(x, z), c = cs2.getLayer1BiomeName(x, z);
@@ -822,8 +689,6 @@ public final class AeroWorldCommands {
                     .append(" | formula=").append(formulaBiome).append(mark.isEmpty() ? "" : "  <" + mark + ">");
         }
 
-        // Реальные блоки из сгенерированного чанка (getHeight форсирует генерацию): верхний блок и «земля» под деревьями/травой.
-        // Это то, с чем надо сравнивать строки detailLevel выше: LOD должен рисовать именно эту землю и этот биом.
         try {
             java.util.function.Function<net.minecraft.world.level.block.state.BlockState, String> id =
                     st -> st.getBlock().builtInRegistryHolder().key().location().toString();
