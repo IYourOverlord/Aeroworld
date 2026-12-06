@@ -46,6 +46,10 @@ public class Layer1TerrainGenerator {
     private static final BlockState BS_SNOW_BLOCK = Blocks.SNOW_BLOCK.defaultBlockState();
     private static final BlockState BS_ICE = Blocks.ICE.defaultBlockState();
     private static final BlockState BS_PODZOL = Blocks.PODZOL.defaultBlockState();
+    private static final BlockState BS_FARMLAND = Blocks.FARMLAND.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.FarmBlock.MOISTURE, 7);
+    public static final BlockState BS_WHEAT = Blocks.WHEAT.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.CropBlock.AGE, 7);
     private static final BlockState BS_CALCITE = Blocks.CALCITE.defaultBlockState();
     private static final BlockState BS_BASALT = Blocks.BASALT.defaultBlockState();
     private static final BlockState BS_BLACKSTONE = Blocks.BLACKSTONE.defaultBlockState();
@@ -208,6 +212,8 @@ public class Layer1TerrainGenerator {
     private final AeroNoise ridgeNoise;
     private final AeroNoise riverNoise;
     private final AeroNoise plateauNoise;
+    private final AeroNoise plainsNoise;
+    private final AeroNoise wheatNoise;
     private final AeroRiverNetwork rivers;
 
     public Layer1TerrainGenerator(long seed) {
@@ -229,6 +235,8 @@ public class Layer1TerrainGenerator {
         this.ridgeNoise       = new AeroNoise(seed ^ 0x71D63A4BL);
         this.riverNoise       = new AeroNoise(seed ^ 0x4E9B17C3L);
         this.plateauNoise     = new AeroNoise(seed ^ 0x6A3F52D1L);
+        this.plainsNoise      = new AeroNoise(seed ^ 0x7B1D2E9FL);
+        this.wheatNoise       = new AeroNoise(seed ^ 0x2C8E4A67L);
         this.rivers           = new AeroRiverNetwork(seed, this::getContinentality);
     }
 
@@ -399,12 +407,28 @@ public class Layer1TerrainGenerator {
         return y >= computeCaveBottom(wx, wz) && y <= computeCaveTop(wx, wz);
     }
 
+    public double getPlainsMask(double wx, double wz) {
+        return PlainsLand.mask(plainsNoise, wx, wz);
+    }
+
+    public boolean isWheatField(double wx, double wz) {
+        return PlainsLand.wheat(wheatNoise, wx, wz);
+    }
+
     public double getContinentality(double wx, double wz) {
-        return continentNoise.fbm2D(wx * 0.0008, wz * 0.0008, 4, 2.0, 0.5);
+        return continentality(wx, wz, getPlainsMask(wx, wz));
     }
 
     public double getErosion(double wx, double wz) {
-        return erosionNoise.fbm2D(wx * 0.0015, wz * 0.0015, 3, 2.0, 0.5);
+        return erosion(wx, wz, getPlainsMask(wx, wz));
+    }
+
+    private double continentality(double wx, double wz, double plains) {
+        return PlainsLand.lift(continentNoise.fbm2D(wx * 0.0008, wz * 0.0008, 4, 2.0, 0.5), PlainsLand.CONT, plains);
+    }
+
+    private double erosion(double wx, double wz, double plains) {
+        return PlainsLand.lift(erosionNoise.fbm2D(wx * 0.0015, wz * 0.0015, 3, 2.0, 0.5), PlainsLand.EROSION, plains);
     }
 
     public int getHeight(int wx, int wz) {
@@ -420,8 +444,9 @@ public class Layer1TerrainGenerator {
     }
 
     private int height(int wx, int wz, boolean bridges, boolean[] plateauOut) {
-        double continentality = getContinentality(wx, wz);
-        double erosion = getErosion(wx, wz);
+        double plains = getPlainsMask(wx, wz);
+        double continentality = continentality(wx, wz, plains);
+        double erosion = erosion(wx, wz, plains);
         double macro = heightNoise.fbm2D(wx * 0.003, wz * 0.003, 5, 2.0, 0.5);
         double detail = detailNoise.noise2D(wx * 0.02, wz * 0.02);
 
@@ -439,9 +464,10 @@ public class Layer1TerrainGenerator {
                 * mountainness * ridged;
 
         double land = 3.0 + continentalRise + mountainness * 130.0 * ridgedSharp
-                + macro * 4.0 + detail * 1.5 + talus * 10.0;
+                + macro * 4.0 + detail * 1.5 + talus * 10.0
+                + plains * (PlainsLand.HILL_LIFT + macro * PlainsLand.HILL_AMP);
 
-        double ridge = getRidgeStrength(wx, wz);
+        double ridge = ridgeStrength(wx, wz, plains);
         double ridgeLandMask = smoothstep(0.04, 0.22, continentality);
         land += ridgeLandMask * ridge * (92.0 + 34.0 * ridgedSharp);
 
@@ -458,12 +484,13 @@ public class Layer1TerrainGenerator {
         }
 
         double plateauMask = 0.0;
-        if (PlateauTerrace.gate(continentality, ridge) > 0.0) {
+        double plateauRidge = Math.max(ridge, plains);
+        if (PlateauTerrace.gate(continentality, plateauRidge) > 0.0) {
             double pn = plateauNoise.fbm2D(wx * PlateauTerrace.NOISE_FREQ, wz * PlateauTerrace.NOISE_FREQ, 3, 2.0, 0.5);
-            plateauMask = PlateauTerrace.mask(pn, continentality, ridge);
+            plateauMask = PlateauTerrace.mask(pn, continentality, plateauRidge);
             height = PlateauTerrace.column(plateauNoise, height, wx, wz, plateauMask, bridges);
         }
-        if (plateauOut != null) plateauOut[0] = PlateauTerrace.isPlateauBiome(plateauMask, continentality, ridge, 0.0);
+        if (plateauOut != null) plateauOut[0] = PlateauTerrace.isPlateauBiome(plateauMask, continentality, plateauRidge, 0.0);
 
         double lowland = 1.0 - smoothstep(20.0, 50.0, height);
         double riverBed = SEA_LEVEL - (5.0 + riverNoise.noise2D(wx * 0.018, wz * 0.018) * 0.5);
@@ -511,14 +538,19 @@ public class Layer1TerrainGenerator {
     public static final BiomeSurfaceInfo PLATEAU_SURFACE = classifyPath("ashen_plateau");
 
     public double getPlateauMask(int wx, int wz, double continentality, double ridge) {
+        ridge = Math.max(ridge, getPlainsMask(wx, wz));
         if (PlateauTerrace.gate(continentality, ridge) <= 0.0) return 0.0;
         double n = plateauNoise.fbm2D(wx * PlateauTerrace.NOISE_FREQ, wz * PlateauTerrace.NOISE_FREQ, 3, 2.0, 0.5);
         return PlateauTerrace.mask(n, continentality, ridge);
     }
 
     public double getRidgeStrength(int wx, int wz) {
+        return ridgeStrength(wx, wz, getPlainsMask(wx, wz));
+    }
+
+    private double ridgeStrength(int wx, int wz, double plains) {
         double field = 1.0 - Math.abs(ridgeNoise.fbm2D(wx * 0.00125, wz * 0.00125, 4, 2.0, 0.5));
-        return smoothstep(0.72, 0.90, field);
+        return smoothstep(0.72, 0.90, field) * (1.0 - plains);
     }
 
     private static double ridgedMultifractal(AeroNoise noise, double x, double z, int octaves, double lacunarity, double gain) {
@@ -870,6 +902,7 @@ public class Layer1TerrainGenerator {
         VOLCANIC(BS_BASALT, BS_BLACKSTONE),
         KARST(BS_CALCITE, BS_STONE),
         PODZOL(BS_PODZOL, BS_DIRT),
+        FARMLAND(BS_FARMLAND, BS_DIRT),
         STRATA(BS_ANDESITE, BS_STONE);
 
         final BlockState top;
@@ -919,6 +952,8 @@ public class Layer1TerrainGenerator {
             type = SurfaceType.BADLANDS;
         } else if (path.contains("beach") || path.contains("ocean")) {
             type = SurfaceType.BEACH;
+        } else if (path.contains("wheat")) {
+            type = SurfaceType.FARMLAND;
         } else if (path.contains("stony")) {
             type = SurfaceType.STONY;
         } else if (isCold) {
@@ -990,6 +1025,11 @@ public class Layer1TerrainGenerator {
 
                 pos.set(wx, surfaceY, wz);
                 chunk.setBlockState(pos, topBlock, false);
+                if (info.type() == SurfaceType.FARMLAND && !underWater && !plateau) {
+                    pos.set(wx, surfaceY + 1, wz);
+                    chunk.setBlockState(pos, BS_WHEAT, false);
+                    pos.set(wx, surfaceY, wz);
+                }
 
                 for (int d = 1; d <= depth; d++) {
                     int y = surfaceY - d;

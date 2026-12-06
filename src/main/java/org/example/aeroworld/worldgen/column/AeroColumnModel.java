@@ -176,6 +176,12 @@ public final class AeroColumnModel {
                     addSurfaceColumn(spans, minY, stoneTop, BS_STONE, surface, surfaceInfo, layer1BiomeName, layer1BiomeHolder);
                 }
 
+                if (!plateau && !hasCenote && stoneTop == surfaceY && surfaceY >= seaLevel
+                        && surfaceInfo.type() == Layer1TerrainGenerator.SurfaceType.FARMLAND
+                        && surfaceY + 1 >= minY && surfaceY + 1 <= levelMax) {
+                    spans.add(new Span(surfaceY + 1, surfaceY + 1, Layer1TerrainGenerator.BS_WHEAT, layer1BiomeName, layer1BiomeHolder));
+                }
+
                 if (sampleBiomes && !plateau && !hasCenote && stoneTop == surfaceY && surfaceY >= seaLevel) {
                     AeroTreeCover.TreeSpans tree = AeroTreeCover.sampleLayer1(
                             layer1Terrain.getSeed(), x, z, surfaceY, layer1BiomeName, layer1Terrain);

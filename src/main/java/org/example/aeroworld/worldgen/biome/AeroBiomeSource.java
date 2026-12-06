@@ -5,6 +5,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.biome.*;
 import org.example.aeroworld.worldgen.layer.Layer1TerrainGenerator;
+import org.example.aeroworld.worldgen.layer.PlainsLand;
 import org.example.aeroworld.worldgen.layer.PlateauTerrace;
 import org.example.aeroworld.worldgen.noise.AeroNoise;
 
@@ -32,10 +33,16 @@ public class AeroBiomeSource extends BiomeSource {
             "swamp", "taiga", "warm_ocean", "windswept_forest", "windswept_gravelly_hills",
             "windswept_hills", "windswept_savanna", "wooded_badlands",
             "alpine_meadow", "karst_highlands", "autumn_forest", "heather_moor", "volcanic_wastes",
-            "wisteria_grove", "ashen_plateau", "deep_lake"
+            "wisteria_grove", "ashen_plateau", "deep_lake", "wheat_fields"
     };
 
     public static final String DEEP_LAKE = "deep_lake";
+    public static final String WHEAT_FIELDS = "wheat_fields";
+
+    private static boolean isDryLand(String b) {
+        return !b.contains("ocean") && !b.contains("beach") && !b.contains("river")
+                && !b.equals("stony_shore") && !b.equals(DEEP_LAKE);
+    }
 
     private final MultiNoiseBiomeSource delegate;
     public static final long TEMP_SALT = 0x11223344L;
@@ -228,6 +235,9 @@ public class AeroBiomeSource extends BiomeSource {
         TerrainReal real = new TerrainReal(terrain, wx, wz);
         String biome = BiomeOverlay.resolveWithLand(overlay, LAND, real, FIELD_INPUTS,
                 in -> resolveLayer1Biome(in.cont(), in.eros(), in.ridge(), in.plateau(), temp, humid, in.deepLake()));
+        if (isDryLand(biome) && terrain.getPlainsMask(wx, wz) >= PlainsLand.BIOME_MASK) {
+            biome = terrain.isWheatField(wx, wz) ? WHEAT_FIELDS : "plains";
+        }
         return BiomeOverlay.withRiver(overlay, real, biome, temp);
     }
 
