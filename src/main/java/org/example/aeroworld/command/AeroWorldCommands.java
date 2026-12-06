@@ -90,16 +90,15 @@ public final class AeroWorldCommands {
         CommandSourceStack source = ctx.getSource();
         org.example.aeroworld.worldgen.dh.AeroFastDistantTerrain.setEnabled(enable);
 
-        source.sendSuccess(() -> Component.literal(
-                "[AeroWorld] DH SeedGen coarse-упрощение (AeroFastDistantTerrain): " +
-                        (enable ? "включено" : "отключено") + "."), true);
+        source.sendSuccess(() -> Component.translatable(
+                enable ? "commands.aeroworld.dhopt.enabled" : "commands.aeroworld.dhopt.disabled"), true);
         return 1;
     }
 
     private static int runGenOpt(CommandContext<CommandSourceStack> ctx, boolean on, boolean lite, int minutes) {
         CommandSourceStack source = ctx.getSource();
-        String result = on ? GenOptMode.enable(source.getServer(), lite, minutes) : GenOptMode.disable(source.getServer());
-        source.sendSuccess(() -> Component.literal("[AeroWorld] genopt: " + result), true);
+        Component result = on ? GenOptMode.enable(source.getServer(), lite, minutes) : GenOptMode.disable(source.getServer());
+        source.sendSuccess(() -> Component.translatable("commands.aeroworld.genopt.prefix", result), true);
         return 1;
     }
 
@@ -111,23 +110,19 @@ public final class AeroWorldCommands {
                 .map(k -> k.location().getNamespace().equals(AeroWorld.MOD_ID))
                 .orElse(false);
         if (!isAeroWorld) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] Эту команду нужно выполнять находясь в измерении aeroworld " +
-                            "(сейчас: " + level.dimension().location() + "). " +
-                            "Используйте /execute in aeroworld:aeroworld run aeroworld forcePlacePending"));
+            source.sendFailure(Component.translatable(
+                    "commands.aeroworld.wrong_dimension",
+                    level.dimension().location(),
+                    "forcePlacePending"));
             return 0;
         }
 
-        source.sendSuccess(() -> Component.literal(
-                "[AeroWorld] Запущено принудительное размещение всех ожидающих структур. " +
-                        "Это может занять время — следите за логом сервера."), true);
+        source.sendSuccess(() -> Component.translatable("commands.aeroworld.force_place.start"), true);
 
         ProximityTriggerHandler handler = new ProximityTriggerHandler();
         int placed = handler.forcePlaceAll(level);
 
-        source.sendSuccess(() -> Component.literal(
-                "[AeroWorld] Готово: размещено " + placed + " структур(ы). " +
-                        "Теперь можно безопасно делать импорт в Voxy."), true);
+        source.sendSuccess(() -> Component.translatable("commands.aeroworld.force_place.done", placed), true);
         return placed;
     }
 
@@ -139,23 +134,22 @@ public final class AeroWorldCommands {
                 .map(k -> k.location().getNamespace().equals(AeroWorld.MOD_ID))
                 .orElse(false);
         if (!isAeroWorld) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] Эту команду нужно выполнять находясь в измерении aeroworld " +
-                            "(сейчас: " + level.dimension().location() + "). " +
-                            "Используйте /execute in aeroworld:aeroworld run aeroworld findIsland4"));
+            source.sendFailure(Component.translatable(
+                    "commands.aeroworld.wrong_dimension",
+                    level.dimension().location(),
+                    "findIsland4"));
             return 0;
         }
 
         ChunkGenerator generator = level.getChunkSource().getGenerator();
         if (!(generator instanceof AeroWorldChunkGenerator aeroGen)) {
-            source.sendFailure(Component.literal("[AeroWorld] Неожиданный тип генератора: " + generator.getClass()));
+            source.sendFailure(Component.translatable("commands.aeroworld.unexpected_generator", generator.getClass().getName()));
             return 0;
         }
 
         UpperIslandGenerator upperIslands = aeroGen.getUpperIslands();
         if (upperIslands == null) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] upperIslands ещё не инициализирован — сгенерируйте хотя бы один чанк (просто полетайте) и повторите."));
+            source.sendFailure(Component.translatable("commands.aeroworld.generator_not_initialized", "upperIslands"));
             return 0;
         }
 
@@ -185,10 +179,9 @@ public final class AeroWorldCommands {
         }
 
         if (found == IslandPlacer.NO_ISLAND) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] Остров слоя 4 не найден даже в радиусе " + MAX_RING + " ячеек сетки (~" +
-                            (MAX_RING * gridChunks * 16) + " блоков). Это уже похоже на реальную поломку " +
-                            "генерации, а не на статистическую редкость — пришлите новый latest.log/debug.log."));
+            source.sendFailure(Component.translatable(
+                    "commands.aeroworld.find_island.not_found",
+                    4, MAX_RING, MAX_RING * gridChunks * 16));
             return 0;
         }
 
@@ -203,10 +196,9 @@ public final class AeroWorldCommands {
         }
         final boolean tp = teleported;
 
-        source.sendSuccess(() -> Component.literal(
-                "[AeroWorld] Ближайший остров слоя 4: X=" + fx + " Z=" + fz +
-                        " (Y " + data.bottomY + "\u2013" + data.topY + "), кольцо сетки #" + fring +
-                        " от вас. " + (tp ? "Телепортирую..." : "Выполните с игрока, чтобы телепортироваться.")), true);
+        source.sendSuccess(() -> Component.translatable(
+                tp ? "commands.aeroworld.find_island.found_tp" : "commands.aeroworld.find_island.found_no_tp",
+                4, fx, fz, data.bottomY, data.topY, fring), true);
         return 1;
     }
 
@@ -218,23 +210,22 @@ public final class AeroWorldCommands {
                 .map(k -> k.location().getNamespace().equals(AeroWorld.MOD_ID))
                 .orElse(false);
         if (!isAeroWorld) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] Эту команду нужно выполнять находясь в измерении aeroworld " +
-                            "(сейчас: " + level.dimension().location() + "). " +
-                            "Используйте /execute in aeroworld:aeroworld run aeroworld findIsland" + layerNumber));
+            source.sendFailure(Component.translatable(
+                    "commands.aeroworld.wrong_dimension",
+                    level.dimension().location(),
+                    "findIsland" + layerNumber));
             return 0;
         }
 
         ChunkGenerator generator = level.getChunkSource().getGenerator();
         if (!(generator instanceof AeroWorldChunkGenerator aeroGen)) {
-            source.sendFailure(Component.literal("[AeroWorld] Неожиданный тип генератора: " + generator.getClass()));
+            source.sendFailure(Component.translatable("commands.aeroworld.unexpected_generator", generator.getClass().getName()));
             return 0;
         }
 
         LowerIslandGenerator lowerIslands = aeroGen.getLowerIslands();
         if (lowerIslands == null) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] lowerIslands ещё не инициализирован — сгенерируйте хотя бы один чанк (просто полетайте) и повторите."));
+            source.sendFailure(Component.translatable("commands.aeroworld.generator_not_initialized", "lowerIslands"));
             return 0;
         }
 
@@ -264,10 +255,9 @@ public final class AeroWorldCommands {
         }
 
         if (found == IslandPlacer.NO_ISLAND) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] Остров слоя " + layerNumber + " не найден даже в радиусе " + MAX_RING + " ячеек сетки (~" +
-                            (MAX_RING * gridChunks * 16) + " блоков). Это уже похоже на реальную поломку " +
-                            "генерации, а не на статистическую редкость — пришлите новый latest.log/debug.log."));
+            source.sendFailure(Component.translatable(
+                    "commands.aeroworld.find_island.not_found",
+                    layerNumber, MAX_RING, MAX_RING * gridChunks * 16));
             return 0;
         }
 
@@ -282,10 +272,9 @@ public final class AeroWorldCommands {
         }
         final boolean tp = teleported;
 
-        source.sendSuccess(() -> Component.literal(
-                "[AeroWorld] Ближайший остров слоя " + layerNumber + ": X=" + fx + " Z=" + fz +
-                        " (Y " + data.bottomY + "\u2013" + data.topY + "), кольцо сетки #" + fring +
-                        " от вас. " + (tp ? "Телепортирую..." : "Выполните с игрока, чтобы телепортироваться.")), true);
+        source.sendSuccess(() -> Component.translatable(
+                tp ? "commands.aeroworld.find_island.found_tp" : "commands.aeroworld.find_island.found_no_tp",
+                layerNumber, fx, fz, data.bottomY, data.topY, fring), true);
         return 1;
     }
 
@@ -297,23 +286,22 @@ public final class AeroWorldCommands {
                 .map(k -> k.location().getNamespace().equals(AeroWorld.MOD_ID))
                 .orElse(false);
         if (!isAeroWorld) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] Эту команду нужно выполнять находясь в измерении aeroworld " +
-                            "(сейчас: " + level.dimension().location() + "). " +
-                            "Используйте /execute in aeroworld:aeroworld run aeroworld findIsland3"));
+            source.sendFailure(Component.translatable(
+                    "commands.aeroworld.wrong_dimension",
+                    level.dimension().location(),
+                    "findIsland3"));
             return 0;
         }
 
         ChunkGenerator generator = level.getChunkSource().getGenerator();
         if (!(generator instanceof AeroWorldChunkGenerator aeroGen)) {
-            source.sendFailure(Component.literal("[AeroWorld] Неожиданный тип генератора: " + generator.getClass()));
+            source.sendFailure(Component.translatable("commands.aeroworld.unexpected_generator", generator.getClass().getName()));
             return 0;
         }
 
         HighIslandGenerator highIslands = aeroGen.getHighIslands();
         if (highIslands == null) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] highIslands ещё не инициализирован — сгенерируйте хотя бы один чанк (просто полетайте) и повторите."));
+            source.sendFailure(Component.translatable("commands.aeroworld.generator_not_initialized", "highIslands"));
             return 0;
         }
 
@@ -343,10 +331,9 @@ public final class AeroWorldCommands {
         }
 
         if (found == IslandPlacer.NO_ISLAND) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] Остров слоя 3 не найден даже в радиусе " + MAX_RING + " ячеек сетки (~" +
-                            (MAX_RING * gridChunks * 16) + " блоков). Это уже похоже на реальную поломку " +
-                            "генерации, а не на статистическую редкость — пришлите новый latest.log/debug.log."));
+            source.sendFailure(Component.translatable(
+                    "commands.aeroworld.find_island.not_found",
+                    3, MAX_RING, MAX_RING * gridChunks * 16));
             return 0;
         }
 
@@ -361,10 +348,9 @@ public final class AeroWorldCommands {
         }
         final boolean tp = teleported;
 
-        source.sendSuccess(() -> Component.literal(
-                "[AeroWorld] Ближайший остров слоя 3: X=" + fx + " Z=" + fz +
-                        " (Y " + data.bottomY + "\u2013" + data.topY + "), кольцо сетки #" + fring +
-                        " от вас. " + (tp ? "Телепортирую..." : "Выполните с игрока, чтобы телепортироваться.")), true);
+        source.sendSuccess(() -> Component.translatable(
+                tp ? "commands.aeroworld.find_island.found_tp" : "commands.aeroworld.find_island.found_no_tp",
+                3, fx, fz, data.bottomY, data.topY, fring), true);
         return 1;
     }
 
@@ -376,10 +362,10 @@ public final class AeroWorldCommands {
                 .map(k -> k.location().getNamespace().equals(AeroWorld.MOD_ID))
                 .orElse(false);
         if (!isAeroWorld) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] Эту команду нужно выполнять находясь в измерении aeroworld " +
-                            "(сейчас: " + level.dimension().location() + "). " +
-                            "Используйте /execute in aeroworld:aeroworld run aeroworld findIsland2 <тип> <тир>"));
+            source.sendFailure(Component.translatable(
+                    "commands.aeroworld.wrong_dimension",
+                    level.dimension().location(),
+                    "findIsland2 <type> <tier>"));
             return 0;
         }
 
@@ -392,9 +378,7 @@ public final class AeroWorldCommands {
             case "archipelago_centre"  -> { wantNormal = false; wantCentre = true;  wantSatellite = false; }
             case "satellite"           -> { wantNormal = false; wantCentre = false; wantSatellite = true;  }
             default -> {
-                source.sendFailure(Component.literal(
-                        "[AeroWorld] Неизвестный тип острова: '" + rawType +
-                                "'. Допустимо: normal, archipelago_centre, satellite."));
+                source.sendFailure(Component.translatable("commands.aeroworld.find_island2.unknown_type", rawType));
                 return 0;
             }
         }
@@ -403,33 +387,27 @@ public final class AeroWorldCommands {
         try {
             wantTier = VaultTrialSpawnTier.valueOf(rawTier);
         } catch (IllegalArgumentException e) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] Неизвестный тир: '" + rawTier + "'. Допустимо: POOR, MEDIUM, RICH."));
+            source.sendFailure(Component.translatable("commands.aeroworld.find_island2.unknown_tier", rawTier));
             return 0;
         }
         if (wantSatellite && wantTier != VaultTrialSpawnTier.POOR) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] Тир спутников архипелага фиксирован — всегда POOR " +
-                            "(см. Layer2VaultTrialPlacer)."));
+            source.sendFailure(Component.translatable("commands.aeroworld.find_island2.satellite_tier_fixed"));
             return 0;
         }
         if (wantCentre && wantTier != VaultTrialSpawnTier.MEDIUM) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] Тир центра архипелага фиксирован — всегда MEDIUM " +
-                            "(см. Layer2VaultTrialPlacer)."));
+            source.sendFailure(Component.translatable("commands.aeroworld.find_island2.centre_tier_fixed"));
             return 0;
         }
 
         ChunkGenerator generator = level.getChunkSource().getGenerator();
         if (!(generator instanceof AeroWorldChunkGenerator aeroGen)) {
-            source.sendFailure(Component.literal("[AeroWorld] Неожиданный тип генератора: " + generator.getClass()));
+            source.sendFailure(Component.translatable("commands.aeroworld.unexpected_generator", generator.getClass().getName()));
             return 0;
         }
 
         LowerIslandGenerator lowerIslands = aeroGen.getLowerIslands();
         if (lowerIslands == null) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] lowerIslands ещё не инициализирован — сгенерируйте хотя бы один чанк (просто полетайте) и повторите."));
+            source.sendFailure(Component.translatable("commands.aeroworld.generator_not_initialized", "lowerIslands"));
             return 0;
         }
 
@@ -496,10 +474,9 @@ public final class AeroWorldCommands {
         }
 
         if (found == IslandPlacer.NO_ISLAND) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] Остров слоя 2 типа '" + rawType + "' с тиром " + wantTier +
-                            " не найден даже в радиусе " + MAX_RING + " ячеек сетки (~" +
-                            (MAX_RING * gridChunks * 16) + " блоков). Попробуйте более распространённую комбинацию."));
+            source.sendFailure(Component.translatable(
+                    "commands.aeroworld.find_island2.not_found",
+                    rawType, wantTier, MAX_RING, MAX_RING * gridChunks * 16));
             return 0;
         }
 
@@ -515,10 +492,9 @@ public final class AeroWorldCommands {
         }
         final boolean tp = teleported;
 
-        source.sendSuccess(() -> Component.literal(
-                "[AeroWorld] Найден остров слоя 2 (" + type + ", тир " + wantTier + "): X=" + fx + " Z=" + fz +
-                        " (Y " + data.bottomY + "\u2013" + data.topY + "), кольцо сетки #" + fring +
-                        " от вас. " + (tp ? "Телепортирую..." : "Выполните с игрока, чтобы телепортироваться.")), true);
+        source.sendSuccess(() -> Component.translatable(
+                tp ? "commands.aeroworld.find_island2.found_tp" : "commands.aeroworld.find_island2.found_no_tp",
+                type, wantTier, fx, fz, data.bottomY, data.topY, fring), true);
         return 1;
     }
 
@@ -530,24 +506,22 @@ public final class AeroWorldCommands {
                 .map(k -> k.location().getNamespace().equals(AeroWorld.MOD_ID))
                 .orElse(false);
         if (!isAeroWorld) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] Эту команду нужно выполнять находясь в измерении aeroworld " +
-                            "(сейчас: " + level.dimension().location() + "). " +
-                            "Используйте /execute in aeroworld:aeroworld run aeroworld findIsland3 " +
-                            (planet ? "planet" : "meteorite")));
+            source.sendFailure(Component.translatable(
+                    "commands.aeroworld.wrong_dimension",
+                    level.dimension().location(),
+                    "findIsland3 " + (planet ? "planet" : "meteorite")));
             return 0;
         }
 
         ChunkGenerator generator = level.getChunkSource().getGenerator();
         if (!(generator instanceof AeroWorldChunkGenerator aeroGen)) {
-            source.sendFailure(Component.literal("[AeroWorld] Неожиданный тип генератора: " + generator.getClass()));
+            source.sendFailure(Component.translatable("commands.aeroworld.unexpected_generator", generator.getClass().getName()));
             return 0;
         }
 
         HighIslandGenerator highIslands = aeroGen.getHighIslands();
         if (highIslands == null) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] highIslands ещё не инициализирован — сгенерируйте хотя бы один чанк и повторите."));
+            source.sendFailure(Component.translatable("commands.aeroworld.generator_not_initialized", "highIslands"));
             return 0;
         }
 
@@ -579,9 +553,9 @@ public final class AeroWorldCommands {
         }
 
         if (found == IslandPlacer.NO_ISLAND) {
-            source.sendFailure(Component.literal(
-                    "[AeroWorld] Остров слоя 3 типа " + (planet ? "planet" : "meteorite") +
-                            " не найден в радиусе " + MAX_RING + " ячеек сетки."));
+            source.sendFailure(Component.translatable(
+                    "commands.aeroworld.find_island3_body.not_found",
+                    planet ? "planet" : "meteorite", MAX_RING));
             return 0;
         }
 
@@ -597,17 +571,16 @@ public final class AeroWorldCommands {
         }
         final boolean tp = teleported;
 
-        source.sendSuccess(() -> Component.literal(
-                "[AeroWorld] Ближайший остров слоя 3 (" + typeName + "): X=" + fx + " Z=" + fz +
-                        " (Y " + data.bottomY + "–" + data.topY + "), кольцо сетки #" + fring +
-                        " от вас. " + (tp ? "Телепортирую..." : "Выполните с игрока, чтобы телепортироваться.")), true);
+        source.sendSuccess(() -> Component.translatable(
+                tp ? "commands.aeroworld.find_island3_body.found_tp" : "commands.aeroworld.find_island3_body.found_no_tp",
+                typeName, fx, fz, data.bottomY, data.topY, fring), true);
         return 1;
     }
 
     private static int runBiomeAtPlayer(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         if (!(source.getEntity() instanceof ServerPlayer player)) {
-            source.sendFailure(Component.literal("[AeroWorld] biomeAt без аргументов требует игрока (используйте biomeAt <x> <z> из консоли)."));
+            source.sendFailure(Component.translatable("commands.aeroworld.biome_at.requires_player"));
             return 0;
         }
         return runBiomeAt(source, (int) Math.floor(player.getX()), (int) Math.floor(player.getZ()));
@@ -625,7 +598,7 @@ public final class AeroWorldCommands {
         ServerLevel level = source.getLevel();
         ChunkGenerator chunkGen = level.getChunkSource().getGenerator();
         if (!(chunkGen instanceof AeroWorldChunkGenerator aeroGen)) {
-            source.sendFailure(Component.literal("[AeroWorld] biomeAt: генератор измерения — не AeroWorldChunkGenerator."));
+            source.sendFailure(Component.translatable("commands.aeroworld.biome_at.wrong_generator"));
             return 0;
         }
         aeroGen.initializeWithSeed(level.getSeed());

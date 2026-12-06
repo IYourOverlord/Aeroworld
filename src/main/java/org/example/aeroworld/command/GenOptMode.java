@@ -38,24 +38,27 @@ public final class GenOptMode {
 
     private GenOptMode() {}
 
-    public static synchronized String enable(MinecraftServer server, boolean lite, int minutes) {
-        if (active) return "уже включён (/aeroworld genopt off вернёт всё как было).";
+    public static synchronized Component enable(MinecraftServer server, boolean lite, int minutes) {
+        if (active) return Component.translatable("commands.aeroworld.genopt.already_active");
         active = true;
         enabledMs = System.currentTimeMillis();
         timeoutMs = minutes * 60_000L;
         boolean dedicated = server.isDedicatedServer();
-        StringBuilder sb = new StringBuilder("включён" + (lite ? " (lite)" : ""));
+        var msg = Component.translatable(lite
+                ? "commands.aeroworld.genopt.enabled_lite"
+                : "commands.aeroworld.genopt.enabled");
 
         server.tickRateManager().setFrozen(true);
-        sb.append("\n- тики: заморожены");
-        sb.append("\n- автовыключение: когда генерация DH молчит ").append(IDLE_MS / 1000).append(" с")
-                .append(minutes > 0 ? " или через " + minutes + " мин" : "");
+        msg.append("\n").append(Component.translatable("commands.aeroworld.genopt.ticks_frozen"));
+        msg.append("\n").append(minutes > 0
+                ? Component.translatable("commands.aeroworld.genopt.auto_off_rule_timeout", IDLE_MS / 1000, minutes)
+                : Component.translatable("commands.aeroworld.genopt.auto_off_rule", IDLE_MS / 1000));
 
         if (dedicated) {
-            sb.append("\n- рендер: у выделенного сервера клиента нет, не трогаем");
+            msg.append("\n").append(Component.translatable("commands.aeroworld.genopt.render_dedicated"));
         } else {
             GenOptState.renderOff = true;
-            sb.append("\n- рендер мира и DH: выключен, FPS 30 (чёрный экран с подсказкой); задачи загрузки буферов DH выполняются каждый кадр");
+            msg.append("\n").append(Component.translatable("commands.aeroworld.genopt.render_client"));
         }
 
         if (!lite) {
@@ -65,10 +68,10 @@ public final class GenOptMode {
                     SAVED_NO_SAVE.put(level, level.noSave);
                     level.noSave = true;
                 }
-                sb.append("\n- сохранение: выключено после полного сохранения (вернётся при off и при выходе из мира)");
+                msg.append("\n").append(Component.translatable("commands.aeroworld.genopt.save_off"));
             } catch (Throwable t) {
-                AeroWorld.LOGGER.warn("[AeroWorld] genopt: не удалось выключить сохранение", t);
-                sb.append("\n- сохранение: НЕ выключено (см. лог)");
+                AeroWorld.LOGGER.warn("[AeroWorld] genopt: failed to disable saving", t);
+                msg.append("\n").append(Component.translatable("commands.aeroworld.genopt.save_failed"));
             }
             if (dedicated) {
                 savedView = server.getPlayerList().getViewDistance();
@@ -78,21 +81,19 @@ public final class GenOptMode {
             } else {
                 GenOptState.minDistance = true;
             }
-            sb.append("\n- дальности: прорисовка ").append(MIN_VIEW).append(", симуляция ").append(MIN_SIMULATION)
-                    .append(" (чанки вокруг выгрузятся, при off загрузятся заново)");
+            msg.append("\n").append(Component.translatable("commands.aeroworld.genopt.distances", MIN_VIEW, MIN_SIMULATION));
         }
 
         int[] matched = applyPriorities();
-        sb.append("\n- приоритеты потоков: DH выше (").append(matched[0]).append(" потоков), клиентские ниже (")
-                .append(matched[1]).append("); на Linux Java обычно их игнорирует");
+        msg.append("\n").append(Component.translatable("commands.aeroworld.genopt.threads", matched[0], matched[1]));
         logThreadNames();
-        return sb.toString();
+        return msg;
     }
 
-    public static synchronized String disable(MinecraftServer server) {
+    public static synchronized Component disable(MinecraftServer server) {
         server.tickRateManager().setFrozen(false);
         restore(server);
-        return "выключен: тики разморожены, рендер, сохранение, дальности и приоритеты потоков возвращены.";
+        return Component.translatable("commands.aeroworld.genopt.disabled");
     }
 
     private static void restore(MinecraftServer server) {
@@ -127,9 +128,9 @@ public final class GenOptMode {
             if (!active) return;
             String reason = GenOptState.autoOffReason(System.currentTimeMillis(), enabledMs, timeoutMs, IDLE_MS);
             if (reason != null) {
-                String msg = "[AeroWorld] genopt: выключен сам (" + reason + "): " + disable(server);
-                AeroWorld.LOGGER.info(msg);
-                server.getPlayerList().broadcastSystemMessage(Component.literal(msg), false);
+                Component msg = Component.translatable("commands.aeroworld.genopt.auto_off", reason, disable(server));
+                AeroWorld.LOGGER.info(msg.getString());
+                server.getPlayerList().broadcastSystemMessage(msg, false);
             } else if (server.getTickCount() % 100 == 0) {
                 applyPriorities();
             }
