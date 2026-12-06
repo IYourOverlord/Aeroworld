@@ -100,8 +100,9 @@ public final class AeroWorldCommands {
                         .then(Commands.literal("disable")
                                 .executes(ctx -> runDhOpt(ctx, false))))
                 .then(Commands.literal("genopt")
-                        .then(Commands.literal("on").executes(ctx -> runGenOpt(ctx, true)))
-                        .then(Commands.literal("off").executes(ctx -> runGenOpt(ctx, false))))
+                        .then(Commands.literal("on").executes(ctx -> runGenOpt(ctx, true, false))
+                                .then(Commands.literal("lite").executes(ctx -> runGenOpt(ctx, true, true))))
+                        .then(Commands.literal("off").executes(ctx -> runGenOpt(ctx, false, false))))
                 .then(Commands.literal("biomeAt")
                         .executes(AeroWorldCommands::runBiomeAtPlayer)
                         .then(Commands.argument("x", com.mojang.brigadier.arguments.IntegerArgumentType.integer())
@@ -131,20 +132,14 @@ public final class AeroWorldCommands {
     }
 
     /**
-     * {@code /aeroworld genopt on|off} — режим «всё процессорное время на загрузку чанков»:
-     * замораживает тики сервера (как {@code /tick freeze}: сущности, блоки, random tick, спавн,
-     * время). Игроки двигаются и грузят чанки как обычно, генерация чанков и DH не затрагиваются.
-     * Волны берегов и триггер спавнеров AeroWorld в заморозке сами молчат (см. runsNormally()).
-     * Состояние не хранится у нас: это штатный флаг {@code ServerTickRateManager}, он же
-     * сбрасывается при перезапуске сервера, так что мир не останется замороженным навсегда.
+     * {@code /aeroworld genopt on [lite]|off} — режим «всё процессорное время на загрузку чанков», вся логика
+     * в {@link GenOptMode}: заморозка тиков, отключение отрисовки мира и рендера DH, приоритеты потоков; без
+     * {@code lite} ещё выключенное сохранение и минимальные дальности. {@code off} возвращает всё.
      */
-    private static int runGenOpt(CommandContext<CommandSourceStack> ctx, boolean on) {
+    private static int runGenOpt(CommandContext<CommandSourceStack> ctx, boolean on, boolean lite) {
         CommandSourceStack source = ctx.getSource();
-        source.getServer().tickRateManager().setFrozen(on);
-        source.sendSuccess(() -> Component.literal(
-                "[AeroWorld] genopt: " + (on
-                        ? "тики заморожены, ресурсы направлены на загрузку чанков."
-                        : "тики разморожены, мир работает как обычно.")), true);
+        String result = on ? GenOptMode.enable(source.getServer(), lite) : GenOptMode.disable(source.getServer());
+        source.sendSuccess(() -> Component.literal("[AeroWorld] genopt: " + result), true);
         return 1;
     }
 

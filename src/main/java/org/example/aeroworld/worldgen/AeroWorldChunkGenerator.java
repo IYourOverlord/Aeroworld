@@ -270,11 +270,9 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
         return new NoiseColumn(minY, states);
     }
 
-    /** -Daeroworld.syncBiomes=true: createBiomes без шумового чанка и фонового пула MC (по умолчанию выключено, см. createBiomes). */
-    private static final boolean SYNC_BIOMES = Boolean.getBoolean("aeroworld.syncBiomes");
-
-    /** -Daeroworld.verifyBiomes=true: после fillBiomesFast сверить секции выше слоя 1 с getNoiseBiome (дорого, только для проверки). */
+    /** -Daeroworld.verifyBiomes=true: после стадии biomes сверить секции выше слоя 1 с getNoiseBiome (дорого, только для проверки). */
     private static final boolean VERIFY_BIOMES = Boolean.getBoolean("aeroworld.verifyBiomes");
+    private static final java.util.concurrent.atomic.AtomicInteger VERIFIED_CHUNKS = new java.util.concurrent.atomic.AtomicInteger();
 
     /**
      * Как {@code ChunkAccess.fillBiomesFromNoise}, но выше слоя 1 биом не зависит от Y ({@link AeroBiomeSource#isIslandOnlyQuartY}),
@@ -297,17 +295,23 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
             section.fillBiomesFromNoise(resolver, sampler, qx, qy, qz);
             if (islandOnly && section.getBiomes() instanceof PalettedContainer<Holder<Biome>> pc) template = pc;
         }
-        if (VERIFY_BIOMES) {
-            int bad = 0;
-            for (int i = 0; i < sections.length; i++) {
-                int qy = QuartPos.fromSection(chunk.getMinSection() + i);
-                if (!AeroBiomeSource.isIslandOnlyQuartY(qy)) continue;
-                for (int x = 0; x < 4; x++) for (int y = 0; y < 4; y++) for (int z = 0; z < 4; z++) {
-                    if (!sections[i].getBiomes().get(x, y, z).equals(resolver.getNoiseBiome(qx + x, qy + y, qz + z, sampler))) bad++;
-                }
+    }
+
+    /** Сверка секций выше слоя 1 с getNoiseBiome (только -Daeroworld.verifyBiomes; вызывается после замера стадии biomes). */
+    private static void verifyBiomes(ChunkAccess chunk, BiomeResolver resolver, Climate.Sampler sampler) {
+        int qx = QuartPos.fromBlock(chunk.getPos().getMinBlockX());
+        int qz = QuartPos.fromBlock(chunk.getPos().getMinBlockZ());
+        LevelChunkSection[] sections = chunk.getSections();
+        int bad = 0;
+        for (int i = 0; i < sections.length; i++) {
+            int qy = QuartPos.fromSection(chunk.getMinSection() + i);
+            if (!AeroBiomeSource.isIslandOnlyQuartY(qy)) continue;
+            for (int x = 0; x < 4; x++) for (int y = 0; y < 4; y++) for (int z = 0; z < 4; z++) {
+                if (!sections[i].getBiomes().get(x, y, z).equals(resolver.getNoiseBiome(qx + x, qy + y, qz + z, sampler))) bad++;
             }
-            if (bad > 0) AeroWorld.LOGGER.error("[AeroWorld] fastBiomes MISMATCH chunk {}: {} cells differ", chunk.getPos(), bad);
         }
+        if (bad > 0) AeroWorld.LOGGER.error("[AeroWorld] fastBiomes MISMATCH chunk {}: {} cells differ", chunk.getPos(), bad);
+        if (VERIFIED_CHUNKS.incrementAndGet() % 5000 == 1) AeroWorld.LOGGER.info("[AeroWorld] verifyBiomes: {} chunks checked, last mismatch cells {}", VERIFIED_CHUNKS.get(), bad);
     }
 
     /**
@@ -412,18 +416,14 @@ public class AeroWorldChunkGenerator extends NoiseBasedChunkGenerator {
             StructureManager structureManager, ChunkAccess chunk) {
         init(randomState);
         long t0 = AeroGenStageStats.start();
-        if (SYNC_BIOMES) {
-            // Ванильная createBiomes строит шумовой чанк (его биомный фильтр Aero не использует) и уходит в фоновый пул MC, а поток DH
-            // ждёт join. Здесь биомы заполняются на текущем потоке тем же источником (fieldBiomeSource) и климатическим сэмплером
-            // randomState; BelowZeroRetrogen не нужен: чанков старых миров в Aero нет. Секции выше слоя 1 получают копии одного
-            // контейнера (см. fillBiomesFast), а не 64 записи каждая.
-            fillBiomesFast(chunk, blender.getBiomeResolver(fieldBiomeSource()), randomState.sampler());
-            AeroGenStageStats.end(AeroGenStageStats.BIOMES, t0);
-            return CompletableFuture.completedFuture(chunk);
-        }
-        CompletableFuture<ChunkAccess> future = super.createBiomes(randomState, blender, structureManager, chunk);
-        return AeroGenStageStats.ENABLED
-                ? future.whenComplete((c, e) -> AeroGenStageStats.end(AeroGenStageStats.BIOMES, t0)) : future;
+        // Ванильная createBiomes строит шумовой чанк (его биомный фильтр Aero не использует) и уходит в фоновый пул MC, а поток DH
+        // ждёт join. Здесь биомы заполняются на текущем потоке тем же источником (fieldBiomeSource) и климатическим сэмплером
+        // randomState; BelowZeroRetrogen не нужен: чанков старых миров в Aero нет. Секции выше слоя 1 получают копии одного
+        // контейнера (см. fillBiomesFast), а не 64 записи каждая.
+        fillBiomesFast(chunk, blender.getBiomeResolver(fieldBiomeSource()), randomState.sampler());
+        AeroGenStageStats.end(AeroGenStageStats.BIOMES, t0);
+        if (VERIFY_BIOMES) verifyBiomes(chunk, blender.getBiomeResolver(fieldBiomeSource()), randomState.sampler());
+        return CompletableFuture.completedFuture(chunk);
     }
 
     @Override

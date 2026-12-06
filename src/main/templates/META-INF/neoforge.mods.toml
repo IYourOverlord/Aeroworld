@@ -42,3 +42,6 @@ config = "aeroworld.mixins.json"
 
 [[mixins]]
 config = "aeroworld_structures.mixins.json"
+
+[[mixins]]
+config = "aeroworld_client.mixins.json"

@@ -127,14 +127,23 @@ Dimension: min_y -64, height 2096, `getGenDepth` 2164, `getSeaLevel` 0 (dimensio
 - **AeroWorldPreset** [doc-only] class, 13L - Placeholder: documents that the world preset is registered purely via datapack JSON. No code references it.
 
 ### client  - Client-only events
-- **AeroWorldClientEvents** [client] class, 30L - Client-only (Dist.CLIENT) @EventBusSubscriber with a ScreenEvent.Init.Post handler whose body is empty. The world-creation preset button comes from the datapack tag, not from this class.
-   - api: onScreenInit(ScreenEvent.Init.Post)
+- **AeroWorldClientEvents** [client] class, 78L - Client-only (Dist.CLIENT) @EventBusSubscriber. The ScreenEvent.Init.Post handler body is empty (the world-creation preset button comes from the datapack tag). While genopt is on, the client tick handler caps the window FPS to 10, sets the minimum render and simulation distance (the single-player server reads them from the client options every tick) and restores both from the saved values; it clears the GenOptState flags when the client has no world. The GUI render handler draws a notice with the way back.
+   - api: onScreenInit(ScreenEvent.Init.Post), onClientTick, onRenderGui
+   - uses: GenOptState
 
 ### command  - /aeroworld commands
-- **AeroWorldCommands** [command] class, 836L - Brigadier command tree `/aeroworld`: forcePlacePending, findIsland2 <islandType> <tier>, findIsland3 meteorite|planet, findIsland4, validateSeedGen <count>, DHopt enable|disable, genopt on|off (freezes server ticks via ServerTickRateManager so the CPU goes to chunk loading), biomeAt <x> <z> (LOD formula and top blocks per detail level, real biome and blocks, field and configured source results with a MISMATCH mark). Dev/ops tooling only.
+- **AeroWorldCommands** [command] class, 852L - Brigadier command tree `/aeroworld`: forcePlacePending, findIsland2 <islandType> <tier>, findIsland3 meteorite|planet, findIsland4, validateSeedGen <count>, DHopt enable|disable, genopt on [lite]|off (delegates to GenOptMode: the CPU goes to chunk loading), biomeAt <x> <z> (LOD formula and top blocks per detail level, real biome and blocks, field and configured source results with a MISMATCH mark). Dev/ops tooling only.
    - api: register(RegisterCommandsEvent)
    - uses: AeroBiomeSource, AeroColumnModel, AeroFastDistantTerrain, AeroSeedGenValidation, AeroSeedWorldGenerator, AeroWorldChunkGenerator, BiomeOverlay, BodyType, ChunkKey, HighIslandGenerator, IslandData, IslandPlacer, Layer2VaultTrialPlacer, LowerIslandGenerator, ProximityTriggerHandler, UpperIslandGenerator, VaultTrialSpawnTier
    - usedBy: AeroWorld
+
+- **GenOptMode** [command] class, 221L - Logic of /aeroworld genopt on [lite]|off. Always: freezes server ticks, sets GenOptState.renderOff (single player), turns Distant Horizons rendering off through its API by reflection (soft dependency; reports when the method is missing), raises priority of threads named DH-* and lowers the client threads (render, sound, chunk render tasks, downloads); the priorities are re-applied every 100 server ticks because DH creates threads lazily. Without lite: one full save, then ServerLevel.noSave on every level (like /save-off), and the minimum view and simulation distance (the player list on a dedicated server, GenOptState.minDistance in single player). Everything changed is remembered and restored by disable and on ServerStoppingEvent, so leaving the world never leaves the saving off. Logs the live thread names with priorities once on enable.
+   - api: enable(server, lite), disable(server), onServerStopping, onServerTick
+   - uses: GenOptState
+   - usedBy: AeroWorldCommands
+- **GenOptState** [command] class, 17L - Static volatile flags renderOff and minDistance shared by GenOptMode (server thread) and the client side (game renderer mixin, client events) inside one JVM. No client imports, so it loads on a dedicated server too, where the flags stay false.
+   - api: renderOff, minDistance
+   - usedBy: AeroWorldClientEvents, GenOptMode, GameRendererMixin
 
 ### event  - Game-bus tick/placement handlers
 - **AeroStructureListener** [event] class, 45L - NeoForge-bus static listener for PhysicalStructurePlacedEvent (after Sable sub-level assembly). Post-placement hook for AeroWorld structures.
@@ -173,7 +182,7 @@ Dimension: min_y -64, height 2096, `getGenDepth` 2164, `getSeaLevel` 0 (dimensio
    - usedBy: AeroWorld, ProximityTriggerHandler
 
 ### worldgen  - Dimension ChunkGenerator
-- **AeroWorldChunkGenerator** [gen-core] class extends NoiseBasedChunkGenerator, 565L - The dimension ChunkGenerator (extends NoiseBasedChunkGenerator; super is invoked only in createState, createBiomes, createStructures and applyBiomeDecoration). Owns all layer generators and caches, lazily seeded via createState/initializeWithSeed; applying a seed also recreates AeroWorld.structureScheduler. Pipeline: fillFromNoise -> Layer1 fillTerrain, then lower/high/upper fillChunk per Y overlap (Layer 2 also calls Layer2StructurePlacer); buildSurface is a separate stage -> Layer1 buildSurface; applyBiomeDecoration -> vanilla decoration, structure postPlacementCleanup, Layer1OreFilter, Layer 2 island trees (clearVanillaVegetationInCentralZone + placeTreesInRegion), Layer2/3/4 vault/trial placers, Ancient City support. createStructures runs vanilla generation with the IS_GENERATING thread-local set, then validates every start and reference via StructureSupportValidator. minY -64, genDepth 2164, seaLevel 0. Holds two biome source instances, the field and the configured copy (see Biome maps above). Flags -Daeroworld.biomeSync, biomeOverlay, biomeLand. Every stage (createBiomes, createStructures, fillFromNoise, buildSurface and the four parts of applyBiomeDecoration: vanilla features, cleanup, ore filter, island/vault/Ancient City tail) is timed through AeroGenStageStats (only with dhPoolStats). Flag -Daeroworld.syncBiomes (off by default): createBiomes fills the biomes on the calling thread from fieldBiomeSource without the vanilla noise chunk and the background pool hop.
+- **AeroWorldChunkGenerator** [gen-core] class extends NoiseBasedChunkGenerator, 565L - The dimension ChunkGenerator (extends NoiseBasedChunkGenerator; super is invoked only in createState, createStructures and applyBiomeDecoration). Owns all layer generators and caches, lazily seeded via createState/initializeWithSeed; applying a seed also recreates AeroWorld.structureScheduler. Pipeline: fillFromNoise -> Layer1 fillTerrain, then lower/high/upper fillChunk per Y overlap (Layer 2 also calls Layer2StructurePlacer); buildSurface is a separate stage -> Layer1 buildSurface; applyBiomeDecoration -> vanilla decoration, structure postPlacementCleanup, Layer1OreFilter, Layer 2 island trees (clearVanillaVegetationInCentralZone + placeTreesInRegion), Layer2/3/4 vault/trial placers, Ancient City support. createStructures runs vanilla generation with the IS_GENERATING thread-local set, then validates every start and reference via StructureSupportValidator. minY -64, genDepth 2164, seaLevel 0. Holds two biome source instances, the field and the configured copy (see Biome maps above). Flags -Daeroworld.biomeSync, biomeOverlay, biomeLand. Every stage (createBiomes, createStructures, fillFromNoise, buildSurface and the four parts of applyBiomeDecoration: vanilla features, cleanup, ore filter, island/vault/Ancient City tail) is timed through AeroGenStageStats (only with dhPoolStats). createBiomes always fills the biomes on the calling thread from fieldBiomeSource without the vanilla noise chunk and the background pool hop; sections above layer 1 (about 108 of 131) get copies of one biome container instead of 64 writes each.
    - api: getLowerIslands/getHighIslands/getUpperIslands/getLayer1Terrain/getSettings/getAeroBiomeSource/fieldBiomeSource; getBaseColumn; initializeWithSeed(long); CODEC
    - uses: AeroBiomeSource, AeroColumnModel, AeroWorld, AeroWorldSettings, AncientCityIslandSupportPlacer, ChunkAccessWriter, ChunkIslandCache, ChunkKey, ChunkWriter, HighIslandGenerator, IslandData, IslandStructureScheduler, IslandVaultTrialCache, Layer1FlatGenerator, Layer1OreFilter, Layer1TerrainGenerator, Layer2StructurePlacer, Layer2VaultTrialPlacer, Layer3VaultTrialPlacer, Layer4VaultTrialPlacer, LowerIslandGenerator, SectionDirectChunkWriter, StructureSupportValidator, UpperIslandGenerator, ValidationResult
    - usedBy: AeroDimensions, AeroSeedGenValidation, AeroSeedWorldGenBinding, AeroSeedWorldGenerator, AeroStructureMarkers, AeroWorldCommands, DeepLakeMonumentPlacement, EndCityStructureMixin, Layer1TerrainGenerator, LocateBiomeSourceMixin, NetherFortressStructureMixin, OceanMonumentStructureMixin
@@ -480,6 +489,11 @@ Dimension: min_y -64, height 2096, `getGenDepth` 2164, `getSeaLevel` 0 (dimensio
    - api: target: OceanMonumentStructure#findGenerationPoint; config: aeroworld_structures.mixins.json
    - uses: AeroWorldChunkGenerator, DeepLakeMonumentPlacement, Layer1TerrainGenerator
 
+### mixin/client  - Client mixins (config not required)
+- **GameRendererMixin** [mixin] class, 23L - Cancels the game renderer's level render method (HEAD, parameters not captured) while GenOptState.renderOff is set, so no chunk meshing, entity, particle or Distant Horizons drawing happens; GUI, chat and menus still draw.
+   - api: target: GameRenderer#renderLevel; config: aeroworld_client.mixins.json (client side only)
+   - uses: GenOptState
+
 ### mixin/dh  - Distant Horizons mixins (soft dependency)
 - **AdjReadStatsMixin** [mixin-dh] class, 54L - Measurement only: times adjacent-section reads and no-row results. Gated by dhPoolStats.
    - api: target: FullDataSourceProviderV2#getAdjForDirection (@Redirect + RETURN); uses AeroAdjReadStats
@@ -553,6 +567,7 @@ Dimension: min_y -64, height 2096, `getGenDepth` 2164, `getSeaLevel` 0 (dimensio
 |---|---|---|---|---|
 | aeroworld.mixins.json | mixin.dh | false | DhWorldGenBorderMixinPlugin | BatchGenerationEnvironmentNeoforgeMixin, LeanRingMixin, LodRenderSectionAdjDiagMixin, TranslucentAdjWallMixin, RetrievalQueueLimitMixin, CanQueueStatsMixin, RenderLoaderPriorityMixin, GeneratorBusyMixin, WorldGenSpeedGateMixin, SaveDelayMixin, SqliteTuningMixin, StandInTerrainMixin, CompleteSectionCacheMixin, WorldGenUtilRegenRadiusMixin, PropagateStatsMixin, AdjReadStatsMixin, ReloadStatsMixin, ReloadCoalesceMixin |
 | aeroworld_structures.mixins.json | mixin.structure | true | none | NetherFortressStructureMixin, EndCityStructureMixin, EndCityStructureAccessor, OceanMonumentStructureMixin, OceanMonumentBuildingMixin, LocateBiomeSourceMixin |
+| aeroworld_client.mixins.json | mixin.client | false | none | GameRendererMixin (client side only) |
 
 Both are listed in `templates/META-INF/neoforge.mods.toml`. Classes in `mixin/dh` missing from the table (LodQuadTreeRealRadiusMixin, QueueOrderStatsMixin, RegenGateStatsMixin) are not registered and never apply (the plugin's `getMixins()` returns null). All DH targets live under `com.seibel.distanthorizons.*`.
 
@@ -562,8 +577,7 @@ Both are listed in `templates/META-INF/neoforge.mods.toml`. Classes in `mixin/dh
 |---|---|---|---|
 | dhOff | false | DhWorldGenBorderMixinPlugin, AeroSeedWorldGenBinding | no DH mixins, no DH generator override |
 | dhPoolStats | false | DhWorldGenBorderMixinPlugin, AeroPoolStats, AeroPropStats, AeroAdjReadStats, AeroReloadStats, AeroGenStageStats | enables PropagateStatsMixin, AdjReadStatsMixin, ReloadStatsMixin, LeanRingMixin (ring timing only) and pool/propagator/adjacent-read/reload/real-chunk-stage measurement |
-| syncBiomes | false | AeroWorldChunkGenerator | createBiomes synchronously on the calling thread (no noise chunk, no background pool hop), same biome source and sampler; sections above layer 1 (about 108 of 131) get copies of one biome container instead of 64 writes each |
-| verifyBiomes | false | AeroWorldChunkGenerator | with syncBiomes: compares every copied section with the biome source and logs a MISMATCH error (slow, check only) |
+| verifyBiomes | false | AeroWorldChunkGenerator | compares every copied biome section with the biome source after the biomes stage and logs a MISMATCH error (slow, check only) |
 | dhLeanRing | false | DhWorldGenBorderMixinPlugin, AeroLeanRing | enables LeanRingMixin and one-section placeholder chunks in the DH batch ring (needs dhBorder 0) |
 | dhStatsMixins | false | DhWorldGenBorderMixinPlugin | enables CanQueueStatsMixin |
 | dhstats | true | AeroHybridStats | hybrid loading counters and 30 s log (fed only by CanQueueStatsMixin today) |
@@ -586,7 +600,7 @@ Both are listed in `templates/META-INF/neoforge.mods.toml`. Classes in `mixin/dh
 | Path | Role |
 |---|---|
 | templates/META-INF/neoforge.mods.toml | Mod metadata with Gradle placeholders. Required: neoforge, minecraft, physical_structures [1,). Optional: distanthorizons. Registers both mixin configs. |
-| aeroworld.mixins.json, aeroworld_structures.mixins.json | Mixin configs (see above). |
+| aeroworld.mixins.json, aeroworld_structures.mixins.json, aeroworld_client.mixins.json | Mixin configs (see above). |
 | assets/aeroworld/lang/en_us.json, ru_ru.json | Translations. |
 | data/aeroworld/dimension_type/aeroworld.json | Dimension type: min_y -64, height and logical_height 2096, skylight on, no ceiling. |
 | data/aeroworld/dimension/aeroworld.json | Level stem: generator `aeroworld:aero_generator`, biome source `aeroworld:aero_biome_source` (preset minecraft:overworld), vanilla noise settings overworld, and the `aero_settings` for layer2, layer3, layer4 (decoded by AeroWorldSettings). |
