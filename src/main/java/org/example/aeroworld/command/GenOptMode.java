@@ -43,6 +43,7 @@ public final class GenOptMode {
         active = true;
         GenOptState.active = true;
         enabledMs = System.currentTimeMillis();
+        GenOptState.resetTaskSeen();
         timeoutMs = minutes * 60_000L;
         boolean dedicated = server.isDedicatedServer();
         var msg = Component.translatable(lite
@@ -100,6 +101,8 @@ public final class GenOptMode {
     }
 
     private static void restore(MinecraftServer server) {
+        AeroWorld.LOGGER.info("[AeroWorld] genopt: ran {} s, propagationPaused={}",
+                (System.currentTimeMillis() - enabledMs) / 1000, GenOptState.PAUSE_PROPAGATION);
         active = false;
         GenOptState.active = false;
         GenOptState.renderOff = false;
@@ -132,7 +135,7 @@ public final class GenOptMode {
             if (!active) return;
             String reason = GenOptState.autoOffReason(System.currentTimeMillis(), enabledMs, timeoutMs, IDLE_MS);
             if (reason != null) {
-                Component msg = Component.translatable("commands.aeroworld.genopt.auto_off", reason, disable(server));
+                Component msg = Component.translatable("commands.aeroworld.genopt.auto_off", Component.translatable(reason), disable(server));
                 AeroWorld.LOGGER.info(msg.getString());
                 server.getPlayerList().broadcastSystemMessage(msg, false);
             } else if (server.getTickCount() % 100 == 0) {

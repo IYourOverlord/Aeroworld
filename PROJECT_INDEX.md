@@ -549,7 +549,7 @@ Dimension: min_y -64, height 2096, `getGenDepth` 2164, `getSeaLevel` 0 (dimensio
    - uses: AeroAdjacencyCache
 - **TranslucentAdjWallMixin** [mixin-dh] class, 51L - Cancels makeAdjVerticalQuad for translucent (alpha < 255) side walls when the neighbour column is empty, its first point has zero height, or it has a translucent point overlapping the wall's Y range.
    - api: target: ColumnBox#makeAdjVerticalQuad (HEAD, cancellable)
-- **WorldGenSpeedGateMixin** [mixin-dh] class, 23L - Gates worldgen thread start in favour of render loading when render queue is overloaded (render yield queue). Uses renderYieldLimit (8x the queue threshold during genopt).
+- **WorldGenSpeedGateMixin** [mixin-dh] class, 23L - Gates worldgen thread start in favour of render loading when render queue is overloaded (render yield queue). Uses renderYieldLimit (8x the queue threshold during genopt). Experiment: with -Daeroworld.dhPausePropagation=true it also makes DH's updatePropagatorThreadsCanRun return false while genopt is active, so parent propagation waits until genopt ends (queued tasks stay, the update flags stay in DH's database).
    - api: target: ThreadPoolUtil#worldGenThreadsCanRun (HEAD, cancellable)
    - uses: AeroThroughputLimits
 - **WorldGenUtilRegenRadiusMixin** [mixin-dh] class, 17L - Overrides getMaxRegenDistanceInBlocks: 2 x real-chunk radius (blocks) + 128 when the radius is above 0, otherwise 0 (regeneration off).

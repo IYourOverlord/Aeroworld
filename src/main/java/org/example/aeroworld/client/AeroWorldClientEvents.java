@@ -5,6 +5,8 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.ParticleStatus;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
@@ -74,6 +76,7 @@ public class AeroWorldClientEvents {
             master.set(savedMasterVolume);
             mc.options.particles().set(savedParticles);
             mc.options.pauseOnLostFocus = savedPauseOnLostFocus;
+            if (mc.level != null) mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.BELL_BLOCK, 1.0F));
         }
     }
 
@@ -82,7 +85,7 @@ public class AeroWorldClientEvents {
         if (!GenOptState.renderOff) return;
         Minecraft mc = Minecraft.getInstance();
         event.getGuiGraphics().drawString(mc.font,
-                "AeroWorld genopt: рендер мира выключен, все ресурсы на загрузку чанков. Вернуть: /aeroworld genopt off",
+                net.minecraft.network.chat.Component.translatable("hud.aeroworld.genopt.render_off"),
                 8, 8, 0xFFFFFF);
     }
 }
