@@ -19,6 +19,8 @@
   "commands.aeroworld.genopt.save_failed": "- сохранение: НЕ выключено (см. лог)",
   "commands.aeroworld.genopt.distances": "- дальности: прорисовка %s, симуляция %s (чанки вокруг выгрузятся, при off загрузятся заново)",
   "commands.aeroworld.genopt.threads": "- приоритеты потоков: DH выше (%s потоков), клиентские ниже (%s); на Linux Java обычно их игнорирует",
+  "commands.aeroworld.genopt.client_quiet": "- клиент: звук и музыка выключены, частицы минимальные, без паузы при потере фокуса",
+  "commands.aeroworld.genopt.dh_boost": "- DH: очереди глубже, без уступки рендеру, расстановка структур приостановлена (число потоков и пресет не трогаем)",
   "commands.aeroworld.genopt.disabled": "выключен: тики разморожены, рендер, сохранение, дальности и приоритеты потоков возвращены.",
   "commands.aeroworld.genopt.auto_off": "[AeroWorld] genopt: выключен сам (%s): %s",
   "commands.aeroworld.wrong_dimension": "[AeroWorld] Эту команду нужно выполнять находясь в измерении aeroworld (сейчас: %s). Используйте /execute in aeroworld:aeroworld run aeroworld %s",

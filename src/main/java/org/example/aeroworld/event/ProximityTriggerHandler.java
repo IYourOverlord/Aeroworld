@@ -12,6 +12,7 @@ import org.exampl.physical_structures.api.PhysicalStructures;
 import org.exampl.physical_structures.api.PhysicalStructurePlacer.PlaceResult;
 import org.exampl.physical_structures.api.provider.StructureSourceProviderRegistry;
 import org.example.aeroworld.AeroWorld;
+import org.example.aeroworld.command.GenOptState;
 import org.example.aeroworld.structure.PendingStructureData;
 import org.example.aeroworld.structure.StructurePlacementHelper;
 import org.example.aeroworld.structure.StructureSizeCache;
@@ -49,6 +50,8 @@ public final class ProximityTriggerHandler {
         if (AeroWorld.structureScheduler != null) {
             AeroWorld.structureScheduler.flushToPersistence(level);
         }
+
+        if (GenOptState.active) return;
 
         if (level.getGameTime() % CHECK_INTERVAL != 0) return;
 

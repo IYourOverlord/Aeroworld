@@ -4,6 +4,8 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.ParticleStatus;
+import net.minecraft.sounds.SoundSource;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
@@ -36,6 +38,7 @@ public class AeroWorldClientEvents {
             fpsCapped = GenOptState.renderOff;
             if (fpsCapped) savedFramerateLimit = mc.options.framerateLimit().get();
             mc.options.framerateLimit().set(fpsCapped ? GENOPT_FPS : savedFramerateLimit);
+            setQuiet(mc, fpsCapped);
         }
         if (GenOptState.minDistance && savedRenderDistance < 0) {
             savedRenderDistance = mc.options.renderDistance().get();
@@ -46,6 +49,31 @@ public class AeroWorldClientEvents {
             mc.options.renderDistance().set(savedRenderDistance);
             mc.options.simulationDistance().set(savedSimulationDistance);
             savedRenderDistance = -1;
+        }
+    }
+
+    private static boolean quiet;
+    private static double savedMasterVolume;
+    private static ParticleStatus savedParticles;
+    private static boolean savedPauseOnLostFocus;
+
+    private static void setQuiet(Minecraft mc, boolean on) {
+        if (on == quiet) return;
+        quiet = on;
+        var master = mc.options.getSoundSourceOptionInstance(SoundSource.MASTER);
+        if (on) {
+            savedMasterVolume = master.get();
+            savedParticles = mc.options.particles().get();
+            savedPauseOnLostFocus = mc.options.pauseOnLostFocus;
+            master.set(0.0);
+            mc.options.particles().set(ParticleStatus.MINIMAL);
+            mc.options.pauseOnLostFocus = false;
+            mc.getSoundManager().stop();
+            mc.getMusicManager().stopPlaying();
+        } else {
+            master.set(savedMasterVolume);
+            mc.options.particles().set(savedParticles);
+            mc.options.pauseOnLostFocus = savedPauseOnLostFocus;
         }
     }
 

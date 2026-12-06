@@ -10,6 +10,6 @@ public class RetrievalQueueLimitMixin {
 
     @ModifyConstant(method = "getMaxRetrievalQueueCount()I", constant = @Constant(intValue = 20))
     private static int aeroworld$deepenRetrievalLimit(int requestsPerThread) {
-        return requestsPerThread * AeroThroughputLimits.QUEUE_SCALE;
+        return requestsPerThread * AeroThroughputLimits.queueScale();
     }
 }

@@ -15,7 +15,7 @@ public class WorldGenSpeedGateMixin {
     private static void aeroworld$yieldToRendering(CallbackInfoReturnable<Boolean> info) {
         PriorityTaskPicker.Executor renderLoader = ThreadPoolUtil.getRenderLoadingExecutor();
         int queueSize = renderLoader != null ? renderLoader.getQueueSize() : 0;
-        boolean renderingIsBehind = renderLoader != null && queueSize > AeroThroughputLimits.renderYieldQueue();
+        boolean renderingIsBehind = renderLoader != null && queueSize > AeroThroughputLimits.renderYieldLimit();
         AeroThroughputLimits.recordRenderGateCheck(renderingIsBehind, queueSize);
         if (renderingIsBehind) {
             info.setReturnValue(false);

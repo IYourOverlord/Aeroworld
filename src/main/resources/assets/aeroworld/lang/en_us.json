@@ -19,6 +19,8 @@
   "commands.aeroworld.genopt.save_failed": "- saving: NOT disabled (see log)",
   "commands.aeroworld.genopt.distances": "- distances: view %s, simulation %s (nearby chunks will unload, reloaded on off)",
   "commands.aeroworld.genopt.threads": "- thread priorities: DH raised (%s threads), client lowered (%s); usually ignored on Linux Java",
+  "commands.aeroworld.genopt.client_quiet": "- client: sound and music muted, particles minimal, no pause on focus loss",
+  "commands.aeroworld.genopt.dh_boost": "- DH: deeper queues, no render yield, structure placement paused (thread count and preset untouched)",
   "commands.aeroworld.genopt.disabled": "disabled: ticks unfrozen, render, saving, distances and thread priorities restored.",
   "commands.aeroworld.genopt.auto_off": "[AeroWorld] genopt: auto-disabled (%s): %s",
   "commands.aeroworld.wrong_dimension": "[AeroWorld] This command must be run in the aeroworld dimension (current: %s). Use /execute in aeroworld:aeroworld run aeroworld %s",

@@ -41,6 +41,7 @@ public final class GenOptMode {
     public static synchronized Component enable(MinecraftServer server, boolean lite, int minutes) {
         if (active) return Component.translatable("commands.aeroworld.genopt.already_active");
         active = true;
+        GenOptState.active = true;
         enabledMs = System.currentTimeMillis();
         timeoutMs = minutes * 60_000L;
         boolean dedicated = server.isDedicatedServer();
@@ -59,6 +60,7 @@ public final class GenOptMode {
         } else {
             GenOptState.renderOff = true;
             msg.append("\n").append(Component.translatable("commands.aeroworld.genopt.render_client"));
+            msg.append("\n").append(Component.translatable("commands.aeroworld.genopt.client_quiet"));
         }
 
         if (!lite) {
@@ -86,6 +88,7 @@ public final class GenOptMode {
 
         int[] matched = applyPriorities();
         msg.append("\n").append(Component.translatable("commands.aeroworld.genopt.threads", matched[0], matched[1]));
+        msg.append("\n").append(Component.translatable("commands.aeroworld.genopt.dh_boost"));
         logThreadNames();
         return msg;
     }
@@ -98,6 +101,7 @@ public final class GenOptMode {
 
     private static void restore(MinecraftServer server) {
         active = false;
+        GenOptState.active = false;
         GenOptState.renderOff = false;
         GenOptState.minDistance = false;
         for (Map.Entry<ServerLevel, Boolean> e : SAVED_NO_SAVE.entrySet()) e.getKey().noSave = e.getValue();

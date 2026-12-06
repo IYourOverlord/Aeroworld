@@ -16,7 +16,7 @@ public class GeneratorBusyMixin {
         if (!info.getReturnValueZ() || ThreadPoolUtil.getWorldGenExecutor() == null) {
             return;
         }
-        int allowed = AeroThroughputLimits.distantHorizonsThreadCount() * AeroThroughputLimits.IN_FLIGHT_SCALE;
+        int allowed = AeroThroughputLimits.distantHorizonsThreadCount() * AeroThroughputLimits.inFlightScale();
         WorldGenerationQueue self = (WorldGenerationQueue) (Object) this;
         int inProgress = self.getInProgressTaskCount();
         boolean stillBusy = inProgress > allowed;

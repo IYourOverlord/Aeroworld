@@ -1,5 +1,6 @@
 package org.example.aeroworld.worldgen.dh;
 
+import org.example.aeroworld.command.GenOptState;
 import org.example.aeroworld.config.AeroWorldConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,6 +37,20 @@ public class AeroThroughputLimits {
     public static final int QUEUE_SCALE = 4;
     public static final int IN_FLIGHT_SCALE = 4;
     public static final int DEFAULT_RENDER_YIELD_QUEUE = 2500;
+    public static final int GENOPT_SCALE = 2;
+    public static final int GENOPT_YIELD_SCALE = 8;
+
+    public static int inFlightScale() {
+        return GenOptState.active ? IN_FLIGHT_SCALE * GENOPT_SCALE : IN_FLIGHT_SCALE;
+    }
+
+    public static int queueScale() {
+        return GenOptState.active ? QUEUE_SCALE * GENOPT_SCALE : QUEUE_SCALE;
+    }
+
+    public static int renderYieldLimit() {
+        return GenOptState.active ? renderYieldQueue() * GENOPT_YIELD_SCALE : renderYieldQueue();
+    }
 
     public static int renderYieldQueue() {
         try {
