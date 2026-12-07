@@ -3,8 +3,6 @@ package org.example.aeroworld.command;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class GenOptState {
-    public static final boolean PAUSE_PROPAGATION = Boolean.getBoolean("aeroworld.dhPausePropagation");
-
     public static volatile boolean active;
     public static volatile boolean renderOff;
     public static volatile boolean minDistance;

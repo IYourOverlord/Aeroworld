@@ -101,8 +101,7 @@ public final class GenOptMode {
     }
 
     private static void restore(MinecraftServer server) {
-        AeroWorld.LOGGER.info("[AeroWorld] genopt: ran {} s, propagationPaused={}",
-                (System.currentTimeMillis() - enabledMs) / 1000, GenOptState.PAUSE_PROPAGATION);
+        if (active) AeroWorld.LOGGER.info("[AeroWorld] genopt: ran {} s", (System.currentTimeMillis() - enabledMs) / 1000);
         active = false;
         GenOptState.active = false;
         GenOptState.renderOff = false;
