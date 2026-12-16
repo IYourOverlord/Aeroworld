@@ -9,6 +9,7 @@
     "LeanRingMixin",
     "LodRenderSectionAdjDiagMixin",
     "TranslucentAdjWallMixin",
+    "RenderDataPointReducingListMixin",
     "RetrievalQueueLimitMixin",
     "CanQueueStatsMixin",
     "RenderLoaderPriorityMixin",

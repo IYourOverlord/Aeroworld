@@ -1,6 +1,7 @@
 package org.example.aeroworld.command;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -11,6 +12,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import org.example.aeroworld.AeroWorld;
+import org.example.aeroworld.config.AeroWorldConfig;
 import org.example.aeroworld.event.ProximityTriggerHandler;
 import org.example.aeroworld.worldgen.AeroWorldChunkGenerator;
 import org.example.aeroworld.worldgen.column.AeroColumnModel;
@@ -79,11 +81,40 @@ public final class AeroWorldCommands {
                                         .then(Commands.argument("minutes", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 720))
                                                 .executes(ctx -> runGenOpt(ctx, true, true, com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "minutes"))))))
                         .then(Commands.literal("off").executes(ctx -> runGenOpt(ctx, false, false, 0))))
+                .then(Commands.literal("realchuncs")
+                        .executes(AeroWorldCommands::runGetRealChunks)
+                        .then(Commands.argument("radius", IntegerArgumentType.integer(0, 1024))
+                                .executes(ctx -> runSetRealChunks(ctx, IntegerArgumentType.getInteger(ctx, "radius")))))
                 .then(Commands.literal("biomeAt")
                         .executes(AeroWorldCommands::runBiomeAtPlayer)
                         .then(Commands.argument("x", com.mojang.brigadier.arguments.IntegerArgumentType.integer())
                                 .then(Commands.argument("z", com.mojang.brigadier.arguments.IntegerArgumentType.integer())
                                         .executes(AeroWorldCommands::runBiomeAtXZ)))));
+    }
+
+    private static int runGetRealChunks(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack source = ctx.getSource();
+        if (!AeroWorldConfig.SPEC.isLoaded()) {
+            source.sendFailure(Component.translatable("commands.aeroworld.realchuncs.not_loaded"));
+            return 0;
+        }
+        int current = AeroWorldConfig.DH_REAL_CHUNK_RADIUS.get();
+        source.sendSuccess(() -> Component.translatable("commands.aeroworld.realchuncs.current", current), false);
+        return current;
+    }
+
+    private static int runSetRealChunks(CommandContext<CommandSourceStack> ctx, int radius) {
+        CommandSourceStack source = ctx.getSource();
+        if (!AeroWorldConfig.SPEC.isLoaded()) {
+            source.sendFailure(Component.translatable("commands.aeroworld.realchuncs.not_loaded"));
+            return 0;
+        }
+        AeroWorldConfig.DH_REAL_CHUNK_RADIUS.set(radius);
+        AeroWorldConfig.DH_REAL_CHUNK_RADIUS.save();
+        source.sendSuccess(() -> Component.translatable(
+                radius == 0 ? "commands.aeroworld.realchuncs.disabled" : "commands.aeroworld.realchuncs.set",
+                radius), true);
+        return 1;
     }
 
     private static int runDhOpt(CommandContext<CommandSourceStack> ctx, boolean enable) {
