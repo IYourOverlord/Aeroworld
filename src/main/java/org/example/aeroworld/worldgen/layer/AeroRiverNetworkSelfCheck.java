@@ -4,6 +4,41 @@ import org.example.aeroworld.worldgen.layer.AeroRiverNetwork.Cell;
 
 public final class AeroRiverNetworkSelfCheck {
 
+    private static boolean headwater(AeroRiverNetwork net, int i, int j) {
+        for (int a = i - 1; a <= i + 1; a++) for (int b = j - 1; b <= j + 1; b++) {
+            Cell n = net.cell(a, b);
+            if (n.shown() && n.ti() == i && n.tj() == j) return false;
+        }
+        return true;
+    }
+
+    private static int[] world(AeroRiverNetwork net, java.util.function.DoubleBinaryOperator cont, Cell c) {
+        double x = c.node().x(), z = c.node().z();
+        for (int it = 0; it < 30; it++) {
+            double[] p = net.warped(x, z);
+            x += (c.node().x() - p[0]) * 0.5;
+            z += (c.node().z() - p[1]) * 0.5;
+        }
+        return new int[]{(int) Math.round(x), (int) Math.round(z)};
+    }
+
+    private static boolean flows(AeroRiverNetwork net, java.util.function.DoubleBinaryOperator cont, int[] from, int[] to) {
+        var queue = new java.util.PriorityQueue<int[]>(java.util.Comparator.comparingDouble(p -> Math.hypot(p[0] - to[0], p[1] - to[1])));
+        var seen = new java.util.HashSet<Long>();
+        queue.add(from);
+        while (!queue.isEmpty() && seen.size() < 2_000_000) {
+            int[] p = queue.poll();
+            if (Math.abs(p[0] - to[0]) + Math.abs(p[1] - to[1]) <= 3) return true;
+            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                int x = p[0] + d[0], z = p[1] + d[1];
+                if (!seen.add(((long) x << 32) | (z & 0xFFFFFFFFL))) continue;
+                AeroRiverNetwork.Sample s = net.sample(x, z, cont.applyAsDouble(x, z));
+                if (s.river() >= 0.5 || s.lake() >= 0.5) queue.add(new int[]{x, z});
+            }
+        }
+        return false;
+    }
+
     public static void main(String[] args) {
         java.util.function.DoubleBinaryOperator cont = (x, z) ->
                 x / 5000.0 - 0.05 + 0.12 * Math.sin(z / 1100.0) + 0.10 * Math.sin(x / 1300.0) * Math.cos(z / 1700.0);
@@ -48,6 +83,20 @@ public final class AeroRiverNetworkSelfCheck {
             }
         }
         assert warped.sample(0, 0, 0.0).river() == new AeroRiverNetwork(12345L, cont).sample(0, 0, 0.0).river() : "seed -> один результат";
+
+        int connected = 0;
+        for (int i = -8; i <= 8 && connected < 6; i++) {
+            for (int j = -8; j <= 8 && connected < 6; j++) {
+                Cell c = warped.cell(i, j);
+                if (!c.shown() || !headwater(warped, i, j)) continue;
+                assert c.lakeR() > 0 : "исток без водоёма " + i + "," + j;
+                Cell end = c;
+                while (end.hasTarget()) end = warped.cell(end.ti(), end.tj());
+                assert flows(warped, cont, world(warped, cont, c), world(warped, cont, end)) : "река прервана " + i + "," + j;
+                connected++;
+            }
+        }
+        assert connected > 0 : "нет истоков для проверки";
 
         java.util.function.DoubleBinaryOperator hilly = (x, z) -> 0.30 + 0.25 * Math.sin(x / 900.0) * Math.sin(z / 1000.0);
         AeroRiverNetwork basins = new AeroRiverNetwork(777L, hilly);

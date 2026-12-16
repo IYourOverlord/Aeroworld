@@ -139,8 +139,7 @@ public class Layer1TerrainGenerator {
     };
 
     public static final int DEEP_LAKE_FLOOR_Y = -50;
-    private static final double VALLEY_BASE_Y = 8.0;
-    private static final double VALLEY_MIN_ALLOW = 0.15;
+    private static final double BANK_Y = 1.0;
     private static final double DEEP_LAKE_BIOME_THRESHOLD = 0.5;
     private static final int DEEP_LAKE_MIN_DEPTH = 15;
 
@@ -476,13 +475,6 @@ public class Layer1TerrainGenerator {
         height = lerp(height, land, smoothstep(-0.06, 0.10, continentality));
 
         AeroRiverNetwork.Sample net = rivers.sample(wx, wz, continentality);
-        if (net.valley() < 1.0) {
-            double relief = height - VALLEY_BASE_Y;
-            if (relief > 0.0) {
-                height = VALLEY_BASE_Y + relief * (VALLEY_MIN_ALLOW + (1.0 - VALLEY_MIN_ALLOW) * net.valley());
-            }
-        }
-
         double plateauMask = 0.0;
         double plateauRidge = Math.max(ridge, plains);
         if (PlateauTerrace.gate(continentality, plateauRidge) > 0.0) {
@@ -492,13 +484,13 @@ public class Layer1TerrainGenerator {
         }
         if (plateauOut != null) plateauOut[0] = PlateauTerrace.isPlateauBiome(plateauMask, continentality, plateauRidge, 0.0);
 
-        double lowland = 1.0 - smoothstep(20.0, 50.0, height);
+        if (height > BANK_Y) height = lerp(BANK_Y, height, net.valley());
         double riverBed = SEA_LEVEL - (5.0 + riverNoise.noise2D(wx * 0.018, wz * 0.018) * 0.5);
-        height = lerp(height, Math.min(height, riverBed), net.river() * lowland);
+        height = lerp(height, Math.min(height, riverBed), net.river());
         double lakeDepth = 4.0 + 8.0 * net.lake()
                 + (SEA_LEVEL - DEEP_LAKE_FLOOR_Y - 12.0) * Math.pow(net.deep(), 1.5);
         double lakeBed = SEA_LEVEL - lakeDepth;
-        height = lerp(height, Math.min(height, lakeBed), net.lake() * lowland);
+        height = lerp(height, Math.min(height, lakeBed), net.lake());
 
         int finalHeight = (int) Math.round(height);
         return Math.max(MIN_Y + BEDROCK_LAYERS + 1, Math.min(220, finalHeight));

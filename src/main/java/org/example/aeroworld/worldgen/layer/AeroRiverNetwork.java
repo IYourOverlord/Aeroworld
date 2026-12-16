@@ -22,9 +22,10 @@ public final class AeroRiverNetwork {
         }
     }
 
-    static final double VALLEY_FLAT = 1.5;
-    static final double VALLEY_RAMP = 110.0;
-    static final double VALLEY_OUTER_MAX = 120.0;
+    static final double VALLEY_RAMP = 80.0;
+    static final double VALLEY_OUTER_MAX = 96.0;
+    static final double MEANDER_AMP = 32.0;
+    static final double MEANDER_LENGTH = 220.0;
 
     public static final double RIVER_BIOME_MIN = 0.5;
 
@@ -95,6 +96,28 @@ public final class AeroRiverNetwork {
         return best;
     }
 
+    private int importance(int i, int j) {
+        int imp = 1;
+        for (int[] d : NEIGHBOURS) {
+            int[] t = target(i + d[0], j + d[1]);
+            if (t != null && t[0] == i && t[1] == j) imp++;
+        }
+        return imp;
+    }
+
+    private boolean shown(int i, int j) {
+        return target(i, j) != null && (importance(i, j) >= 2 || unit(mix(node(i, j).h() ^ 0x5DEECE66DL), 40) < 0.35);
+    }
+
+    private boolean source(int i, int j) {
+        if (!shown(i, j)) return false;
+        for (int[] d : NEIGHBOURS) {
+            int[] t = target(i + d[0], j + d[1]);
+            if (t != null && t[0] == i && t[1] == j && shown(i + d[0], j + d[1])) return false;
+        }
+        return true;
+    }
+
     Cell cell(int i, int j) {
         long k = key(i, j);
         Cell c = cells.get(k);
@@ -102,15 +125,12 @@ public final class AeroRiverNetwork {
             if (cells.size() > CACHE_LIMIT) cells.clear();
             Node n = node(i, j);
             int[] t = target(i, j);
-            int imp = 1;
-            for (int[] d : NEIGHBOURS) {
-                int[] tt = target(i + d[0], j + d[1]);
-                if (tt != null && tt[0] == i && tt[1] == j) imp++;
-            }
+            int imp = importance(i, j);
             long h2 = mix(n.h() ^ 0x5DEECE66DL);
             boolean sink = t == null && n.cont() >= WET;
             double lakeR = sink ? 130 + 140 * unit(h2, 20) : t != null && unit(h2, 0) < 0.10 ? 100 + 90 * unit(h2, 20) : 0;
-            boolean shown = t != null && (imp >= 2 || unit(h2, 40) < 0.35);
+            boolean shown = shown(i, j);
+            if (lakeR == 0 && source(i, j)) lakeR = 45 + 30 * unit(h2, 20);
             boolean deep = sink && unit(h2, 44) < DEEP_LAKE_SHARE;
             c = new Cell(n, t != null, t == null ? 0 : t[0], t == null ? 0 : t[1], imp, lakeR, shown, deep);
             cells.put(k, c);
@@ -138,6 +158,10 @@ public final class AeroRiverNetwork {
                 + noise.noise2D(wx * 0.006 - 29.0, wz * 0.006 + 41.0) * 24.0);
     }
 
+    double[] warped(double wx, double wz) {
+        return new double[]{wx + warpOffsetX(wx, wz), wz + warpOffsetZ(wx, wz)};
+    }
+
     public Sample sample(int wx, int wz, double cont) {
         double px = wx + warpOffsetX(wx, wz);
         double pz = wz + warpOffsetZ(wx, wz);
@@ -146,8 +170,8 @@ public final class AeroRiverNetwork {
         double shore = 1.0 + 0.18 * noise.noise2D(wx * 0.01 + 101.0, wz * 0.01 - 77.0);
 
         double river = 0, lake = 0, deep = 0, valley = 1.0;
-        for (int di = -1; di <= 1; di++) {
-            for (int dj = -1; dj <= 1; dj++) {
+        for (int di = -2; di <= 2; di++) {
+            for (int dj = -2; dj <= 2; dj++) {
                 Cell a = cell(ci + di, cj + dj);
                 if (a.lakeR() > 0) {
                     double r = a.lakeR() * shore;
@@ -155,18 +179,24 @@ public final class AeroRiverNetwork {
                     double l = 1.0 - smoothstep(0.55 * r, r, d);
                     lake = Math.max(lake, l);
                     if (a.deep()) deep = Math.max(deep, l);
+                    valley = Math.min(valley, smoothstep(0.55 * r, r + 40.0, d));
                 }
-                if (a.shown()) {
+                if (a.shown() && Math.abs(di) <= 1 && Math.abs(dj) <= 1) {
                     Cell b = cell(a.ti(), a.tj());
                     double abx = b.node().x() - a.node().x(), abz = b.node().z() - a.node().z();
-                    double s = Math.max(0.0, Math.min(1.0,
-                            ((px - a.node().x()) * abx + (pz - a.node().z()) * abz) / (abx * abx + abz * abz)));
-                    double d = Math.hypot(px - (a.node().x() + s * abx), pz - (a.node().z() + s * abz));
+                    double len = Math.hypot(abx, abz);
+                    double along = ((px - a.node().x()) * abx + (pz - a.node().z()) * abz) / len;
+                    double cross = ((pz - a.node().z()) * abx - (px - a.node().x()) * abz) / len;
+                    double s = Math.max(0.0, Math.min(1.0, along / len));
+                    double k = 2.0 * Math.PI / MEANDER_LENGTH;
+                    double phase = k * s * len + 2.0 * Math.PI * unit(a.node().h(), 40)
+                            + 2.0 * noise.noise2D(s * len * 0.006, unit(a.node().h(), 8) * 512.0);
+                    double amp = warp * MEANDER_AMP, envelope = Math.sin(Math.PI * s);
+                    double slope = amp * (k * Math.cos(phase) * envelope + Math.PI / len * Math.cos(Math.PI * s) * Math.sin(phase));
+                    double d = Math.hypot(along - s * len, (cross - amp * envelope * Math.sin(phase)) / Math.sqrt(1.0 + slope * slope));
                     double hw = (baseHalfWidth(a.imp()) * (1 - s) + baseHalfWidth(b.imp()) * s) * estuary;
                     river = Math.max(river, 1.0 - smoothstep(0.45 * hw, hw, d));
-                    double flat = hw * VALLEY_FLAT;
-                    double outer = Math.min(VALLEY_OUTER_MAX, flat + VALLEY_RAMP);
-                    valley = Math.min(valley, smoothstep(flat, outer, d));
+                    valley = Math.min(valley, smoothstep(hw, Math.min(VALLEY_OUTER_MAX, hw + VALLEY_RAMP), d));
                 }
             }
         }
